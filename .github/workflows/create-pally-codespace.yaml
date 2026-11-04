@@ -1,0 +1,93 @@
+name: Create pally Codespace
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: create-pally-codespace
+  cancel-in-progress: false
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check for an existing pally Codespace and create one
+        env:
+          CODESPACES_TOKEN: ${{ secrets.CODESPACES_TOKEN }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          token = os.environ.get('CODESPACES_TOKEN', '')
+          if not token:
+              sys.exit('Missing Actions secret CODESPACES_TOKEN')
+
+          base = 'https://api.github.com'
+          headers = {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': 'Bearer ' + token,
+              'X-GitHub-Api-Version': '2022-11-28',
+              'User-Agent': 'pally-codespace-workflow',
+          }
+
+          def request(path, method='GET', data=None):
+              body = json.dumps(data).encode() if data is not None else None
+              h = dict(headers)
+              if body is not None:
+                  h['Content-Type'] = 'application/json'
+              req = urllib.request.Request(base + path, data=body, headers=h, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return response.status, json.load(response)
+              except urllib.error.HTTPError as exc:
+                  sys.exit(f'GitHub API returned HTTP {exc.code}; creation was not retried')
+              except Exception:
+                  sys.exit('GitHub API request failed; check Codespaces before retrying')
+
+          _, user = request('/user')
+          if user.get('login', '').lower() != 'lumenchristishoping-source':
+              sys.exit('The token belongs to a different GitHub account')
+
+          page = 1
+          count = 0
+          expected_total = None
+          while True:
+              _, result = request(f'/user/codespaces?per_page=100&page={page}')
+              items = result.get('codespaces')
+              total = result.get('total_count')
+              if not isinstance(items, list) or not isinstance(total, int):
+                  sys.exit('Cannot verify the existing Codespaces list')
+              if expected_total is None:
+                  expected_total = total
+              elif total != expected_total:
+                  sys.exit('Codespaces changed during the check; inspect before retrying')
+              for item in items:
+                  if str(item.get('display_name') or '').strip().casefold() == 'pally':
+                      sys.exit('A Codespace named pally already exists; no new one was created')
+              count += len(items)
+              if len(items) < 100:
+                  break
+              page += 1
+          if count != expected_total:
+              sys.exit('Codespaces list was incomplete; no new one was created')
+
+          status, result = request(
+              '/repos/benwmerritt/shopify-mcp/codespaces',
+              method='POST',
+              data={'display_name': 'pally'},
+          )
+          if status == 201:
+              print('GitHub accepted creation of the pally Codespace; check its startup status')
+          elif status == 202:
+              print('GitHub reports partial creation and is retrying; check status before running again')
+          else:
+              sys.exit(f'Unexpected creation status {status}; inspect Codespaces before retrying')
+          PY
