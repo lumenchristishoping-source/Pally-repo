@@ -9,6 +9,6 @@
       "onAutoForward": "silent"
     }
   },
-  "postStartCommand": "mkdir -p /tmp/pally && (pgrep -f box/server.mjs > /dev/null || nohup node /workspaces/Pally-repo/box/server.mjs > /tmp/pally/server.log 2>&1 &)",
-  "postAttachCommand": "mkdir -p /tmp/pally && (pgrep -f box/server.mjs > /dev/null || nohup node /workspaces/Pally-repo/box/server.mjs > /tmp/pally/server.log 2>&1 &)"
+  "postStartCommand": "bash /workspaces/Pally-repo/box/start.sh",
+  "postAttachCommand": "bash /workspaces/Pally-repo/box/start.sh"
 }
