@@ -1,0 +1,14 @@
+{
+  "name": "pally-box",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "forwardPorts": [8000],
+  "portsAttributes": {
+    "8000": {
+      "label": "pally-mcp",
+      "visibility": "public",
+      "onAutoForward": "silent"
+    }
+  },
+  "postStartCommand": "mkdir -p /tmp/pally && (pgrep -f box/server.mjs > /dev/null || nohup node /workspaces/Pally-repo/box/server.mjs > /tmp/pally/server.log 2>&1 &)",
+  "postAttachCommand": "mkdir -p /tmp/pally && (pgrep -f box/server.mjs > /dev/null || nohup node /workspaces/Pally-repo/box/server.mjs > /tmp/pally/server.log 2>&1 &)"
+}
