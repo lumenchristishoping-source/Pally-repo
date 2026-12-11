@@ -41,7 +41,7 @@ async function callTool(name, args) {
 
 async function handle(msg) {
   const id = msg.id;
-  if (msg.method === 'initialize') return { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'pally-box', version: '1.1.0' } } };
+  if (msg.method === 'initialize') return { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'pally-box', version: '1.2.0' } } };
   if (msg.method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (msg.method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools } };
   if (msg.method === 'tools/call') {
@@ -75,4 +75,4 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => console.log('pally-box listening on ' + PORT));
+server.listen(PORT, () => console.log('pally-box listening on ' + PORT));
