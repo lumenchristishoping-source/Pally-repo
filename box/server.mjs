@@ -1,4 +1,5 @@
 import http from 'node:http';
+import path from 'node:path';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 
@@ -26,7 +27,7 @@ async function callTool(name, args) {
     return 'exit ' + r.code + '\n' + r.stdout + (r.stderr ? '\n[stderr]\n' + r.stderr : '');
   }
   if (name === 'read_file') return await fs.readFile(args.path, 'utf8');
-  if (name === 'write_file') { await fs.mkdir(require('node:path').dirname(args.path), { recursive: true }); await fs.writeFile(args.path, args.content, 'utf8'); return 'written ' + args.path; }
+  if (name === 'write_file') { await fs.mkdir(path.dirname(args.path), { recursive: true }); await fs.writeFile(args.path, args.content, 'utf8'); return 'written ' + args.path; }
   if (name === 'list_dir') { const e = await fs.readdir(args.path, { withFileTypes: true }); return e.map((d) => (d.isDirectory() ? d.name + '/' : d.name)).join('\n'); }
   throw new Error('unknown tool ' + name);
 }
@@ -38,7 +39,7 @@ async function handle(msg) {
   if (msg.method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools } };
   if (msg.method === 'tools/call') {
     try {
-      const text = await callTool(msg.params?.name, msg.params?.arguments || {});
+      const text = await callTool(msg.params && msg.params.name, (msg.params && msg.params.arguments) || {});
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: String(text) }] } };
     } catch (e) {
       return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: 'error: ' + e.message }], isError: true } };
@@ -48,7 +49,7 @@ async function handle(msg) {
 }
 
 const server = http.createServer((req, res) => {
-  if (req.headers.authorization !== 'Bearer ' + TOKEN || !TOKEN) { res.writeHead(401, { 'content-type': 'text/plain' }); res.end('unauthorized'); return; }
+  if (!TOKEN || req.headers.authorization !== 'Bearer ' + TOKEN) { res.writeHead(401, { 'content-type': 'text/plain' }); res.end('unauthorized'); return; }
   if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('pally-box up'); return; }
   if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
   let body = '';
