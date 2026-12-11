@@ -7,6 +7,13 @@ const TOKEN = process.env.PALLY_TOKEN || '';
 const PORT = Number(process.env.PORT || 8000);
 const ROOT = '/workspaces/Pally-repo';
 
+function authorised(req, url) {
+  if (!TOKEN) return false;
+  const raw = [req.headers.authorization, req.headers['x-api-key'], req.headers['x-auth-token'], req.headers['api-key'], url.searchParams.get('token')]
+    .filter(Boolean).map((v) => String(v));
+  return raw.some((v) => v === TOKEN || v === 'Bearer ' + TOKEN || v.replace(/^Bearer\s+/i, '').trim() === TOKEN);
+}
+
 function sh(command, timeoutMs) {
   return new Promise((resolve) => {
     execFile('bash', ['-lc', command], { cwd: ROOT, timeout: timeoutMs || 60000, maxBuffer: 20 * 1024 * 1024 },
@@ -34,7 +41,7 @@ async function callTool(name, args) {
 
 async function handle(msg) {
   const id = msg.id;
-  if (msg.method === 'initialize') return { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'pally-box', version: '1.0.0' } } };
+  if (msg.method === 'initialize') return { jsonrpc: '2.0', id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'pally-box', version: '1.1.0' } } };
   if (msg.method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (msg.method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools } };
   if (msg.method === 'tools/call') {
@@ -49,7 +56,9 @@ async function handle(msg) {
 }
 
 const server = http.createServer((req, res) => {
-  if (!TOKEN || req.headers.authorization !== 'Bearer ' + TOKEN) { res.writeHead(401, { 'content-type': 'text/plain' }); res.end('unauthorized'); return; }
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ up: true, tokenSet: Boolean(TOKEN), tools: tools.map((t) => t.name) })); return; }
+  if (!authorised(req, url)) { res.writeHead(401, { 'content-type': 'text/plain' }); res.end('unauthorized'); return; }
   if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('pally-box up'); return; }
   if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
   let body = '';
