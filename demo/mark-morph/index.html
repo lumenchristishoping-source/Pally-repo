@@ -27,7 +27,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0c0c0e);
 
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 50);
-camera.position.set(0, 0, 4.0);
+camera.position.set(0, 0, 3.9);
 camera.lookAt(0, 0, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -35,53 +35,49 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// ---- light
 scene.add(new THREE.HemisphereLight(0xffffff, 0x14141a, 1.4));
-const key = new THREE.DirectionalLight(0xffffff, 2.0);
+const key = new THREE.DirectionalLight(0xffffff, 1.9);
 key.position.set(1.6, 2.4, 3);
 scene.add(key);
-const rim = new THREE.DirectionalLight(0xffcf94, 0.7);
+const rim = new THREE.DirectionalLight(0xffd9a8, 0.6);
 rim.position.set(-2, -1.6, 2);
 scene.add(rim);
 
-const ivory = new THREE.MeshStandardMaterial({ color: 0xf7f1e6, roughness: 0.45, metalness: 0.05 });
-const gold  = new THREE.MeshStandardMaterial({ color: 0xd0a45c, roughness: 0.3, metalness: 0.7 });
+const ivory = new THREE.MeshStandardMaterial({ color: 0xf7f1e6, roughness: 0.5, metalness: 0.04 });
 
-// ---------- two states of the same four pieces ----------
-const SIDE = 0.46;     // square side in the mark
-const BAR = 0.30;      // thickness of the tick's strokes
-const DEPTH = 0.1;
-
-// mark: 2 x 2
-const gap = 0.06;
+// ---------- the mark and the tick share four pieces ----------
+const SIDE = 0.44;
+const BAR = 0.28;
+const DEPTH = 0.09;
+const gap = 0.05;
 const step = SIDE + gap;
+
 const markPos = [
   [-step / 2, step / 2], [step / 2, step / 2],
   [-step / 2, -step / 2], [step / 2, -step / 2],
 ];
 
-// tick: one short stroke, three on the long stroke, joined end to end
-const A = new THREE.Vector2(-0.92, 0.16);   // tail of the short stroke
-const B = new THREE.Vector2(-0.34, -0.46);  // the elbow
-const C = new THREE.Vector2(0.92, 0.62);    // tip of the long stroke
+// a sharper kink: short tail in, elbow low, long arm out
+const A = new THREE.Vector2(-0.66, 0.10);
+const B = new THREE.Vector2(-0.26, -0.44);
+const C = new THREE.Vector2(0.84, 0.54);
 
-function strokeSegments(from, to, count) {
+function strokeSegments(from, to, count, overlap) {
   const out = [];
   const dir = to.clone().sub(from);
-  const len = dir.length();
   const angle = Math.atan2(dir.y, dir.x);
   const unit = dir.clone().normalize();
-  const segLen = len / count;
+  const segLen = dir.length() / count;
   for (let i = 0; i < count; i++) {
     const mid = from.clone().add(unit.clone().multiplyScalar(segLen * (i + 0.5)));
-    out.push({ pos: mid, angle, len: segLen });
+    out.push({ pos: mid, angle, len: segLen + overlap });
   }
   return out;
 }
 
 const tickSegs = [
-  ...strokeSegments(A, B, 1),
-  ...strokeSegments(B, C, 3),
+  ...strokeSegments(A, B, 1, 0.07),
+  ...strokeSegments(B, C, 3, 0.09),
 ];
 
 const pieces = [];
@@ -89,61 +85,41 @@ const group = new THREE.Group();
 scene.add(group);
 
 for (let i = 0; i < 4; i++) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, DEPTH), i === 0 ? gold : ivory);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, DEPTH), ivory);
   group.add(mesh);
-
   const seg = tickSegs[i];
   pieces.push({
     mesh,
-    mark: {
-      pos: new THREE.Vector2(markPos[i][0], markPos[i][1]),
-      angle: 0,
-      sx: SIDE,
-      sy: SIDE,
-    },
-    tick: {
-      pos: seg.pos.clone(),
-      angle: seg.angle,
-      sx: seg.len + 0.02,   // a hair of overlap so the strokes join
-      sy: BAR,
-    },
+    mark: { pos: new THREE.Vector2(markPos[i][0], markPos[i][1]), angle: 0, sx: SIDE, sy: SIDE },
+    tick: { pos: seg.pos.clone(), angle: seg.angle, sx: seg.len, sy: BAR },
   });
 }
 
-// ---------- animation ----------
 let target = 0;
 let value = 0;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 function apply(t) {
   const e = easeInOut(Math.min(1, Math.max(0, t)));
-
   pieces.forEach((p) => {
     const px = THREE.MathUtils.lerp(p.mark.pos.x, p.tick.pos.x, e);
     const py = THREE.MathUtils.lerp(p.mark.pos.y, p.tick.pos.y, e);
     const ang = THREE.MathUtils.lerp(p.mark.angle, p.tick.angle, e);
     const sx = THREE.MathUtils.lerp(p.mark.sx, p.tick.sx, e);
     const sy = THREE.MathUtils.lerp(p.mark.sy, p.tick.sy, e);
-
-    const lift = Math.sin(Math.PI * e) * 0.10;
+    const lift = Math.sin(Math.PI * e) * 0.09;
     p.mesh.position.set(px, py, lift);
     p.mesh.rotation.z = ang;
     p.mesh.scale.set(sx, sy, 1);
   });
-
-  group.rotation.x = THREE.MathUtils.lerp(0, -0.05, e);
-  group.rotation.y = THREE.MathUtils.lerp(0.3, 0.08, e);
+  group.rotation.x = THREE.MathUtils.lerp(0, -0.04, e);
+  group.rotation.y = THREE.MathUtils.lerp(0.28, 0.06, e);
 }
 
 window.__state = () => ({ v: value, t: target });
-let hold = true;
 
-addEventListener('pointerdown', () => {
-  target = target > 0.5 ? 0 : 1;
-  hold = true;
-});
-
-setTimeout(() => { if (hold) target = 1; }, 600);
+addEventListener('pointerdown', () => { target = target > 0.5 ? 0 : 1; });
+setTimeout(() => { target = 1; }, 600);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
