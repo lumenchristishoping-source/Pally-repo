@@ -12,10 +12,9 @@
   canvas { display: block; }
   .hint {
     position: fixed; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom));
-    text-align: center; color: rgba(243,240,234,.6); font-size: 12px; letter-spacing: .16em;
+    text-align: center; color: rgba(243,240,234,.62); font-size: 12px; letter-spacing: .16em;
     text-transform: uppercase; pointer-events: none; transition: opacity .6s ease;
   }
-  .hint[hidden] { opacity: 0; }
   .stage {
     position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
     opacity: 0; transition: opacity 1.4s ease; pointer-events: none;
@@ -23,14 +22,36 @@
   .stage.on { opacity: 1; }
   .stage h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 3rem); color: #f3f0ea; font-weight: 400; letter-spacing: .04em; }
   .stage p { margin: .7rem 0 0; color: rgba(243,240,234,.5); font-size: .82rem; letter-spacing: .1em; }
+  #err {
+    position: fixed; left: 12px; right: 12px; top: 12px; z-index: 5;
+    padding: 10px 12px; border: 1px solid #7a3b34; border-radius: 10px;
+    background: rgba(40,14,12,.92); color: #ffd9d2; font-size: 12px; line-height: 1.4;
+    white-space: pre-wrap; display: none;
+  }
 </style>
 </head>
 <body>
+<div id="err"></div>
 <div class="stage" id="stage"><div><h1>Behind the curtain</h1><p>Tap anywhere to close it</p></div></div>
-<div class="hint" id="hint">Tap to open</div>
+<div class="hint" id="hint">Tap to open and close &middot; three.js r160</div>
 
 <script type="module">
-import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+const errBox = document.getElementById('err');
+const fail = (msg) => { errBox.style.display = 'block'; errBox.textContent = msg; };
+window.addEventListener('error', (e) => fail('load error: ' + (e.message || 'unknown')));
+window.addEventListener('unhandledrejection', (e) => fail('module error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason)));
+
+const SOURCES = [
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+  'https://unpkg.com/three@0.160.0/build/three.module.js',
+  'https://esm.sh/three@0.160.0'
+];
+
+let THREE = null;
+for (const url of SOURCES) {
+  try { THREE = await import(url); break; } catch (e) { /* try the next mirror */ }
+}
+if (!THREE) { fail('three.js could not be fetched from any mirror. the network here is blocking the libraries.'); throw new Error('three unavailable'); }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -47,7 +68,6 @@ const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 60
 camera.position.set(0, 0.05, 7.6);
 camera.lookAt(0, 0.05, 0);
 
-// cream light only, and plenty of darkness between the folds
 const key = new THREE.DirectionalLight(0xfff4e2, 1.35);
 key.position.set(-3.4, 3.2, 5);
 scene.add(key);
@@ -56,17 +76,16 @@ const fill = new THREE.DirectionalLight(0xf3e6cf, 0.6);
 fill.position.set(4.2, 1.6, 3.4);
 scene.add(fill);
 
-const top = new THREE.SpotLight(0xfff7ec, 20, 14, Math.PI / 4.4, 0.75, 1.7);
-top.position.set(0, 5.2, 4.2);
-top.target.position.set(0, -1, 0);
-scene.add(top, top.target);
+const spot = new THREE.SpotLight(0xfff7ec, 20, 14, Math.PI / 4.4, 0.75, 1.7);
+spot.position.set(0, 5.2, 4.2);
+spot.target.position.set(0, -1, 0);
+scene.add(spot, spot.target);
 
 scene.add(new THREE.HemisphereLight(0x241f1b, 0x040304, 0.5));
 scene.add(new THREE.AmbientLight(0x161311, 0.85));
 
 // traveller: two overlapping halves on one track. the cloth keeps its width, so
-// as each half is squeezed into less space its pleats get narrower, deeper and
-// darker in the valleys, and the hem lags the top and swings before it settles.
+// as each half is squeezed into less space the pleats narrow, deepen and darken.
 const W = 4.7, H = 6.6, NX = 240, NY = 8;
 const PLEATS = 6.5;
 const phase = Math.random() * Math.PI * 2;
@@ -92,7 +111,6 @@ function makePanel(side) {
 
 const panels = [makePanel(-1), makePanel(1)];
 
-// pelmet: a shallow shell above the track so the top reads as dressed
 const pelmet = new THREE.Mesh(
   new THREE.CylinderGeometry(0.3, 0.3, W * 2 + 0.6, 32, 1, true, 0, Math.PI),
   new THREE.MeshStandardMaterial({ color: 0x0d0b0e, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide })
@@ -102,8 +120,6 @@ pelmet.rotation.y = Math.PI / 2;
 pelmet.position.set(0, H / 2 + 0.02, 0.34);
 scene.add(pelmet);
 
-// crease shading is per vertex: lit where the cloth faces the light, black in
-// the valley of each pleat, which is what makes it read as velvet
 function shape(mesh, pTop, pHem, time) {
   const { side, base, geo, colours } = mesh.userData;
   const pos = geo.attributes.position;
@@ -111,10 +127,9 @@ function shape(mesh, pTop, pHem, time) {
   for (let i = 0; i < pos.count; i++) {
     const bx = base[i * 3];
     const by = base[i * 3 + 1];
-    const u = (bx + W / 2) / W;         // 0 outer edge, 1 leading edge
-    const v = (by + H / 2) / H;         // 0 hem, 1 track
+    const u = (bx + W / 2) / W;
+    const v = (by + H / 2) / H;
 
-    // hem trails the top, so the folds lean while it moves, then swing back
     const p = pHem + (pTop - pHem) * Math.pow(v, 0.8);
 
     const angle = (u * PLEATS + phase) * Math.PI * 2;
@@ -145,19 +160,26 @@ function shape(mesh, pTop, pHem, time) {
   mesh.position.z = -pTop * 0.1;
 }
 
-let open = 0, hem = 0, target = 0;
-let tween = null;
+let open = 0, hem = 0, target = 0, tween = null;
 const DURATION = 2.8;
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
 const stage = document.getElementById('stage');
 const hint = document.getElementById('hint');
 
-addEventListener('pointerdown', () => {
+let auto = true;
+let nextAuto = 1.2;
+
+function toggle() {
   target = target ? 0 : 1;
   tween = { from: open, to: target, start: performance.now(), dur: DURATION };
-  hint.hidden = true;
   stage.classList.toggle('on', target === 1);
+}
+
+addEventListener('pointerdown', () => {
+  auto = false;
+  toggle();
+  hint.hidden = true;
 });
 
 const clock = new THREE.Clock();
@@ -166,13 +188,17 @@ function frame() {
   const time = clock.getElapsedTime();
   const dt = Math.min(0.05, clock.getDelta());
 
+  if (auto && !tween && time > nextAuto) {
+    toggle();
+    nextAuto = time + 7.5;
+  }
+
   if (tween) {
     const p = Math.min(1, (performance.now() - tween.start) / tween.dur);
     open = tween.from + (tween.to - tween.from) * easeInOut(p);
     if (p >= 1) tween = null;
   }
 
-  // the hem follows the top on a loose spring, so it lags, overshoots and settles
   hem += (open - hem) * Math.min(1, dt * 3.2);
 
   panels.forEach((panel) => shape(panel, open, hem, time));
