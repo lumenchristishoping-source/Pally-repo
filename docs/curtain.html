@@ -92,7 +92,7 @@ function makePanel(side) {
 
 const panels = [makePanel(-1), makePanel(1)];
 
-// pelmet: a shallow cylinder shell above the track so the top reads as dressed
+// pelmet: a shallow shell above the track so the top reads as dressed
 const pelmet = new THREE.Mesh(
   new THREE.CylinderGeometry(0.3, 0.3, W * 2 + 0.6, 32, 1, true, 0, Math.PI),
   new THREE.MeshStandardMaterial({ color: 0x0d0b0e, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide })
@@ -102,11 +102,9 @@ pelmet.rotation.y = Math.PI / 2;
 pelmet.position.set(0, H / 2 + 0.02, 0.34);
 scene.add(pelmet);
 
-// crease shading is done per vertex: lit where the cloth faces the light, black
-// in the valley of each pleat, which is what makes it read as velvet
-const shade = new THREE.Color();
-
-function shape(mesh, pTop, pHem, t) {
+// crease shading is per vertex: lit where the cloth faces the light, black in
+// the valley of each pleat, which is what makes it read as velvet
+function shape(mesh, pTop, pHem, time) {
   const { side, base, geo, colours } = mesh.userData;
   const pos = geo.attributes.position;
 
@@ -124,14 +122,12 @@ function shape(mesh, pTop, pHem, t) {
     const depth = (0.16 + 0.52 * p) * (0.4 + 0.6 * u);
 
     const belly = Math.sin(u * Math.PI) * 0.16;
-    const swing = Math.sin(t * 1.1 + side * 0.7) * 0.03 * (1 - v) * (1 - p * 0.5);
+    const swing = Math.sin(time * 1.1 + side * 0.7) * 0.03 * (1 - v) * (1 - p * 0.5);
 
     pos.setZ(i, crease * depth + belly);
     pos.setX(i, bx + swing);
-    // the hem lifts a touch as the cloth bunches up
     pos.setY(i, by - p * 0.26 * Math.pow(1 - u, 1.5));
 
-    // shadow: valleys go black, the flanks stay cream-lit
     const lit = 0.5 + 0.5 * crease;
     const v0 = 0.06 + 0.94 * Math.pow(lit, 2.6);
     colours[i * 3] = v0;
@@ -143,14 +139,14 @@ function shape(mesh, pTop, pHem, t) {
   geo.attributes.color.needsUpdate = true;
   geo.computeVertexNormals();
 
-  // the half travels out to the wings and squeezes as it goes
   const span = 1 - 0.66 * pTop;
   mesh.position.x = side * (W / 2) * (1 + pTop * 1.12);
   mesh.scale.x = span;
   mesh.position.z = -pTop * 0.1;
 }
 
-let open = 0, hem = 0, target = 0, animating = false;
+let open = 0, hem = 0, target = 0;
+let tween = null;
 const DURATION = 2.8;
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
@@ -159,37 +155,30 @@ const hint = document.getElementById('hint');
 
 addEventListener('pointerdown', () => {
   target = target ? 0 : 1;
-  animating = true;
+  tween = { from: open, to: target, start: performance.now(), dur: DURATION };
   hint.hidden = true;
   stage.classList.toggle('on', target === 1);
 });
 
 const clock = new THREE.Clock();
-let progress = 0;
 
 function frame() {
-  const t = clock.getElapsedTime();
+  const time = clock.getElapsedTime();
   const dt = Math.min(0.05, clock.getDelta());
 
-  if (animating) {
-    progress = Math.min(1, progress + dt / DURATION);
-    open = easeInOut(progress);
-    if (progress >= 1) animating = false;
+  if (tween) {
+    const p = Math.min(1, (performance.now() - tween.start) / tween.dur);
+    open = tween.from + (tween.to - tween.from) * easeInOut(p);
+    if (p >= 1) tween = null;
   }
 
-  // the hem follows the top on a loose spring: it overshoots and swings
-  const targetHem = target ? open : open;
-  hem += (targetHem - hem) * Math.min(1, dt * 3.4);
+  // the hem follows the top on a loose spring, so it lags, overshoots and settles
+  hem += (open - hem) * Math.min(1, dt * 3.2);
 
-  panels.forEach((panel) => shape(panel, open, hem, t));
+  panels.forEach((panel) => shape(panel, open, hem, time));
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-
-// when the user closes the curtain the progress has to run backwards from where
-// it stood, so reset it on every tap
-addEventListener('pointerdown', () => { progress = open; });
-
 frame();
 
 addEventListener('resize', () => {
