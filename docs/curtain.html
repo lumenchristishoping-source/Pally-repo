@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Black curtain</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; }
+  body { overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  canvas { display: block; }
+  .hint {
+    position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom));
+    text-align: center; color: rgba(255,255,255,.62); font-size: 13px; letter-spacing: .12em;
+    text-transform: uppercase; pointer-events: none; transition: opacity .5s ease;
+  }
+  .hint[hidden] { opacity: 0; }
+  .stage {
+    position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+    opacity: 0; transition: opacity 1.2s ease; pointer-events: none;
+  }
+  .stage.on { opacity: 1; }
+  .stage h1 { margin: 0; font-size: clamp(1.6rem, 6vw, 3rem); color: #f3f0ea; font-weight: 500; letter-spacing: .02em; }
+  .stage p { margin: .6rem 0 0; color: rgba(243,240,234,.55); font-size: .9rem; letter-spacing: .08em; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage"><div><h1>Behind the curtain</h1><p>Tap anywhere to close it</p></div></div>
+<div class="hint" id="hint">Tap to open</div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+scene.fog = new THREE.Fog(0x000000, 7, 16);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 60);
+camera.position.set(0, 0.15, 7.2);
+
+// light: a cool key from the left, a warm rim from the right, a soft top wash
+const key = new THREE.DirectionalLight(0xa9c2ff, 1.15);
+key.position.set(-4, 3, 4);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffc9a0, 1.05);
+rim.position.set(4.5, 1.5, 2.5);
+scene.add(rim);
+const wash = new THREE.HemisphereLight(0x2a2a33, 0x000000, 0.5);
+scene.add(wash);
+
+// velvet: a plane with deep folds, two halves that gather outward
+const W = 4.4, H = 6.4, NX = 140, NY = 4;
+const foldPhase = Math.random() * 6.28;
+
+function makeHalf(side) {
+  const geo = new THREE.PlaneGeometry(W, H, NX, NY);
+  const base = geo.attributes.position.array.slice();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x0a0a0c,
+    roughness: 0.62,
+    metalness: 0.22,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.x = side * (W / 2);
+  mesh.userData = { side, base, geo };
+  scene.add(mesh);
+  return mesh;
+}
+
+const left = makeHalf(-1);
+const right = makeHalf(1);
+
+function shape(mesh, open, t) {
+  const { side, base, geo } = mesh.userData;
+  const pos = geo.attributes.position;
+  const gather = 1 + open * 0.85;          // folds bunch up as it opens
+  const depth = 0.34 * gather;
+  const freq = 5.4 + open * 5.0;
+  for (let i = 0; i < pos.count; i++) {
+    const bx = base[i * 3];
+    const by = base[i * 3 + 1];
+    const u = (bx + W / 2) / W;            // 0 at outer edge, 1 at centre
+    // folds are deepest at the outer edge and flatten toward the centre seam
+    const taper = 0.45 + 0.55 * (1 - u);
+    const sway = Math.sin(t * 0.6 + u * 2.2 + foldPhase + side) * 0.018;
+    const fold = Math.sin((u * freq + foldPhase) * Math.PI) * depth * taper;
+    const belly = Math.sin(u * Math.PI) * 0.22;   // the cloth bows outward
+    pos.setZ(i, fold + belly + sway);
+    pos.setY(i, by - open * 0.12 * (1 - u));
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  mesh.position.x = side * (W / 2) * (1 + open * 0.92);
+  const s = 1 - open * 0.28;
+  mesh.scale.set(s, 1, 1);
+}
+
+let open = 0, target = 0, animating = false;
+const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+const stage = document.getElementById('stage');
+const hint = document.getElementById('hint');
+
+addEventListener('pointerdown', () => {
+  target = target ? 0 : 1;
+  animating = true;
+  dateStart = 0;
+  hint.hidden = true;
+  stage.classList.toggle('on', target === 1);
+});
+
+const clock = new THREE.Clock();
+let from = 0, startTime = 0, dateStart = 0;
+
+function frame() {
+  const t = clock.getElapsedTime();
+  if (animating) {
+    if (startTime === 0) { startTime = t; from = open; }
+    const p = Math.min(1, (t - startTime) / 2.0);
+    open = from + (target - from) * easeInOut(p);
+    if (p >= 1) { animating = false; startTime = 0; }
+  }
+  shape(left, open, t);
+  shape(right, open, t);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
