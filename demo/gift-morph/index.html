@@ -42,7 +42,7 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 1.1));
 const key = new THREE.DirectionalLight(0xffffff, 2.1);
 key.position.set(3, 6, 4);
 key.castShadow = true;
-key.shadow.mapSize.set(102４, 1024);
+key.shadow.mapSize.set(1024, 1024);
 key.shadow.camera.near = 1;
 key.shadow.camera.far = 20;
 key.shadow.camera.left = -4;
@@ -93,7 +93,6 @@ const wallSpecs = [
 
 for (const spec of wallSpecs) {
   const pivot = new THREE.Group();
-  // place the pivot on the outer bottom edge of the base
   if (spec.axis === 'x') {
     pivot.position.set(spec.sign * S / 2, T, 0);
   } else {
@@ -107,7 +106,6 @@ for (const spec of wallSpecs) {
   wall.castShadow = wall.receiveShadow = true;
   pivot.add(wall);
 
-  // inner face, slightly lighter, so the fold reads when open
   const inner = new THREE.Mesh(new THREE.PlaneGeometry(S * 0.96, H * 0.96), paperIn);
   inner.position.set(0, H / 2, T / 2 + 0.001);
   pivot.add(inner);
@@ -124,7 +122,7 @@ lid.position.set(0, T / 2, (S + T * 2) / 2 - T);
 lid.castShadow = lid.receiveShadow = true;
 lidPivot.add(lid);
 
-// ribbon: two strips across the base and up the lid
+// ribbon: two strips across the base, plus a knot
 const ribbonGroup = new THREE.Group();
 box.add(ribbonGroup);
 for (const r of [0, Math.PI / 2]) {
@@ -141,10 +139,8 @@ knot.castShadow = true;
 ribbonGroup.add(knot);
 
 // ---- animation state
-target = 0; // filled below
 let target = 0;
 let current = 0;
-let autoDirection = 1;
 
 const params = {
   openLid: Math.PI * 0.62,
@@ -159,14 +155,13 @@ function apply(t) {
   lidPivot.rotation.x = -params.openLid * e;
   ribbonGroup.position.y = params.ribbonLift * e;
   ribbonGroup.scale.setScalar(1 - 0.55 * e);
-  ribbonGroup.children.forEach((c) => { c.material.opacity = 1; });
   walls.forEach((w) => { w.rotation.x = params.foldWall * e; });
   box.rotation.y = -0.35 + 0.25 * e;
 }
 
 addEventListener('pointerdown', () => { target = target > 0.5 ? 0 : 1; });
 
-// gentle idle: open and close once on load, then wait for a tap
+// open and close once on load, then wait for a tap
 setTimeout(() => { target = 1; }, 700);
 setTimeout(() => { target = 0; }, 2600);
 
@@ -179,7 +174,8 @@ addEventListener('resize', () => {
 const clock = new THREE.Clock();
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  current += (target - current) * Math.min(1, dt * 3.2);
+  const step = Math.min(1, dt * 3.2);
+  current += (target - current) * step;
   apply(current);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
