@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Four squares → tick</title>
 <style>
   :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; background: #0c0c0e; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #0c0c0e; overflow: hidden; touch-action: none; }
   canvas { display: block; }
   #hint {
-    position: fixed; left: 0; right: 0; bottom: 16px; text-align: center;
+    position: fixed; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center;
     font: 12px/1.4 -apple-system, system-ui, sans-serif; color: #77777f;
     letter-spacing: .04em; text-transform: uppercase; pointer-events: none;
   }
@@ -26,9 +26,8 @@ import * as THREE from 'three';
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0c0c0e);
 
-const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.1, 50);
-camera.position.set(0, 0, 3.9);
-camera.lookAt(0, 0, 0);
+const FOV = 30;
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 60);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -45,7 +44,7 @@ scene.add(rim);
 
 const ivory = new THREE.MeshStandardMaterial({ color: 0xf7f1e6, roughness: 0.5, metalness: 0.04 });
 
-// ---------- the mark and the tick share four pieces ----------
+// ---------- four pieces, two states ----------
 const SIDE = 0.44;
 const BAR = 0.28;
 const DEPTH = 0.09;
@@ -57,7 +56,6 @@ const markPos = [
   [-step / 2, -step / 2], [step / 2, -step / 2],
 ];
 
-// a sharper kink: short tail in, elbow low, long arm out
 const A = new THREE.Vector2(-0.66, 0.10);
 const B = new THREE.Vector2(-0.26, -0.44);
 const C = new THREE.Vector2(0.84, 0.54);
@@ -95,6 +93,25 @@ for (let i = 0; i < 4; i++) {
   });
 }
 
+// ---------- fit the artwork to any screen ----------
+const ART_W = 2.15;   // how much of the drawing must always be visible
+const ART_H = 1.55;
+
+function fitCamera() {
+  const aspect = innerWidth / innerHeight;
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
+
+  const vFov = THREE.MathUtils.degToRad(FOV);
+  const distV = (ART_H / 2) / Math.tan(vFov / 2);
+  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+  const distH = (ART_W / 2) / Math.tan(hFov / 2);
+
+  camera.position.set(0, 0, Math.max(distV, distH));
+  camera.lookAt(0, 0, 0);
+}
+
+// ---------- animation ----------
 let target = 0;
 let value = 0;
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -116,16 +133,17 @@ function apply(t) {
   group.rotation.y = THREE.MathUtils.lerp(0.28, 0.06, e);
 }
 
-window.__state = () => ({ v: value, t: target });
+window.__state = () => ({ v: value, t: target, z: camera.position.z });
 
 addEventListener('pointerdown', () => { target = target > 0.5 ? 0 : 1; });
 setTimeout(() => { target = 1; }, 600);
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  fitCamera();
 });
+
+fitCamera();
 
 const clock = new THREE.Clock();
 function loop() {
