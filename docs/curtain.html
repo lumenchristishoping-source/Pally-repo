@@ -104,7 +104,7 @@ function shape(mesh, open, t) {
   mesh.scale.set(s, 1, 1);
 }
 
-let open = 0, target = 0, animating = false;
+let open = 0, target = 0, animating = false, from = 0, startTime = null;
 const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 
 const stage = document.getElementById('stage');
@@ -113,21 +113,21 @@ const hint = document.getElementById('hint');
 addEventListener('pointerdown', () => {
   target = target ? 0 : 1;
   animating = true;
-  dateStart = 0;
+  from = open;
+  startTime = null;
   hint.hidden = true;
   stage.classList.toggle('on', target === 1);
 });
 
 const clock = new THREE.Clock();
-let from = 0, startTime = 0, dateStart = 0;
 
 function frame() {
   const t = clock.getElapsedTime();
   if (animating) {
-    if (startTime === 0) { startTime = t; from = open; }
+    if (startTime === null) startTime = t;
     const p = Math.min(1, (t - startTime) / 2.0);
     open = from + (target - from) * easeInOut(p);
-    if (p >= 1) { animating = false; startTime = 0; }
+    if (p >= 1) animating = false;
   }
   shape(left, open, t);
   shape(right, open, t);
