@@ -25,11 +25,11 @@ import * as THREE from 'three';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0c0c0e);
-scene.fog = new THREE.Fog(0x0c0c0e, 6, 14);
+scene.fog = new THREE.Fog(0x0c0c0e, 8, 18);
 
-const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 50);
-camera.position.set(2.9, 2.4, 3.6);
-camera.lookAt(0, 0.45, 0);
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 60);
+camera.position.set(3.5, 3.2, 4.6);
+camera.lookAt(0, 0.75, -0.1);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -41,15 +41,15 @@ document.body.appendChild(renderer.domElement);
 // ---------- light ----------
 scene.add(new THREE.HemisphereLight(0xffffff, 0x16161c, 1.0));
 const key = new THREE.DirectionalLight(0xfff4e6, 2.4);
-key.position.set(3.5, 6, 3.5);
+key.position.set(3.5, 7, 3.5);
 key.castShadow = true;
 key.shadow.mapSize.set(1024, 1024);
 key.shadow.camera.near = 1;
-key.shadow.camera.far = 18;
-key.shadow.camera.left = -4;
-key.shadow.camera.right = 4;
-key.shadow.camera.top = 4;
-key.shadow.camera.bottom = -4;
+key.shadow.camera.far = 20;
+key.shadow.camera.left = -5;
+key.shadow.camera.right = 5;
+key.shadow.camera.top = 5;
+key.shadow.camera.bottom = -5;
 key.shadow.bias = -0.0008;
 scene.add(key);
 const fill = new THREE.DirectionalLight(0xffd9a0, 0.55);
@@ -58,7 +58,7 @@ scene.add(fill);
 
 // ---------- floor ----------
 const floor = new THREE.Mesh(
-  new THREE.CircleGeometry(10, 64),
+  new THREE.CircleGeometry(12, 64),
   new THREE.MeshStandardMaterial({ color: 0x141418, roughness: 0.95 })
 );
 floor.rotation.x = -Math.PI / 2;
@@ -67,7 +67,7 @@ scene.add(floor);
 
 // ---------- materials ----------
 const card  = new THREE.MeshStandardMaterial({ color: 0xf6efe3, roughness: 0.62, metalness: 0.03 });
-const inner = new THREE.MeshStandardMaterial({ color: 0xe2d7c4, roughness: 0.75, metalness: 0.02 });
+const inner = new THREE.MeshStandardMaterial({ color: 0xe0d5c1, roughness: 0.78, metalness: 0.02 });
 const gold  = new THREE.MeshStandardMaterial({ color: 0xc39a54, roughness: 0.3, metalness: 0.85 });
 
 // ---------- the box ----------
@@ -79,14 +79,13 @@ const half = S / 2;
 const box = new THREE.Group();
 scene.add(box);
 
-// floor of the box
 const bottom = new THREE.Mesh(new THREE.BoxGeometry(S, T, S), card);
 bottom.position.y = T / 2;
 bottom.receiveShadow = true;
 bottom.castShadow = true;
 box.add(bottom);
 
-// four walls: outer group orients the side, inner hinge folds about its own x
+// four walls: outer group orients the side, inner hinge folds outward
 const hinges = [];
 for (let i = 0; i < 4; i++) {
   const side = new THREE.Group();
@@ -94,7 +93,7 @@ for (let i = 0; i < 4; i++) {
   box.add(side);
 
   const hinge = new THREE.Group();
-  hinge.position.set(0, T, half - T / 2);     // outer bottom edge of this side
+  hinge.position.set(0, T, half - T / 2);
   side.add(hinge);
 
   const wall = new THREE.Mesh(new THREE.BoxGeometry(S, H, T), card);
@@ -110,43 +109,39 @@ for (let i = 0; i < 4; i++) {
   hinges.push(hinge);
 }
 
-// ribbon: two bands over the floor, a bow on top of the lid later
-const ribbonBase = new THREE.Group();
-box.add(ribbonBase);
-for (const r of [0, Math.PI / 2]) {
-  const band = new THREE.Mesh(new THREE.BoxGeometry(0.15, T * 0.9, S * 0.98), gold);
-  band.rotation.y = r;
-  band.position.y = T * 1.5;
-  band.castShadow = true;
-  ribbonBase.add(band);
-}
-
-// lid: a slab that lifts, tips, and settles above the box
+// lid: lifts a short way, tips back, and hangs above the open box
 const lid = new THREE.Group();
 lid.position.set(0, T + H, 0);
 box.add(lid);
 
-const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(S, T, S), card);
+const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(S * 1.06, T, S * 1.06), card);
 lidSlab.castShadow = true;
 lidSlab.receiveShadow = true;
 lid.add(lidSlab);
 
-// bow on the lid
+// ribbon and bow live on the lid only
 const bow = new THREE.Group();
-bow.position.set(0, T / 2 + 0.02, 0);
+bow.position.set(0, T / 2 + 0.008, 0);
 lid.add(bow);
 for (const r of [0, Math.PI / 2]) {
-  const band = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, S), gold);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.014, S * 1.06), gold);
   band.rotation.y = r;
-  band.position.y = 0.006;
+  band.position.y = 0.007;
   band.castShadow = true;
   bow.add(band);
 }
-const knot = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.026, 14, 36), gold);
+const knot = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.028, 14, 36), gold);
 knot.rotation.x = Math.PI / 2;
-knot.position.y = 0.03;
+knot.position.y = 0.032;
 knot.castShadow = true;
 bow.add(knot);
+
+// a thin gold rim on each wall's top edge, so the box reads when closed
+for (const h of hinges) {
+  const rim = new THREE.Mesh(new THREE.BoxGeometry(S, 0.012, T * 1.05), gold);
+  rim.position.set(0, H, 0);
+  h.add(rim);
+}
 
 // ---------- animation ----------
 let target = 0;
@@ -157,35 +152,23 @@ const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) 
 function apply(t) {
   const e = easeInOut(Math.min(1, Math.max(0, t)));
 
-  // walls lie flat when open
-  const fold = THREE.MathUtils.degToRad(96) * e;
-  hinges.forEach((h, i) => {
-    // each wall folds outward: positive rotation about local x tips it away from the box
-    h.rotation.x = fold;
-  });
+  const fold = THREE.MathUtils.degToRad(97) * e;
+  hinges.forEach((h) => { h.rotation.x = fold; });
 
-  // lid lifts, tips back, and settles above
-  lid.position.y = T + H + 0.95 * e;
-  lid.rotation.x = -0.5 * e;
-  lid.rotation.z = 0.06 * e;
+  lid.position.y = T + H + 0.5 * e;
+  lid.position.z = -0.28 * e;
+  lid.rotation.x = -0.34 * e;
+  lid.rotation.z = 0.05 * e;
 
-  // ribbon on the floor fades as the side folds
-  ribbonBase.scale.setScalar(1 - 0.25 * e);
-  ribbonBase.position.y = 0.02 * e;
-
-  // a slow turn so the fold reads in three dimensions
-  box.rotation.y = -0.5 + 0.55 * e;
+  box.rotation.y = -0.5 + 0.62 * e;
 }
 
-let play = false;
 addEventListener('pointerdown', () => {
   target = target > 0.5 ? 0 : 1;
-  play = true;
 });
 
-// open once on load so the fold is obvious
 setTimeout(() => { target = 1; }, 600);
-setTimeout(() => { target = 0; }, 3200);
+setTimeout(() => { target = 0; }, 3400);
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
