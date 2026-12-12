@@ -33,7 +33,7 @@
 <body>
 <div id="err"></div>
 <div class="stage" id="stage"><div><h1>Behind the curtain</h1><p>Tap anywhere to close it</p></div></div>
-<div class="hint" id="hint">Tap to open and close &middot; three.js r160</div>
+<div class="hint" id="hint">Tap to open and close</div>
 
 <script type="module">
 const errBox = document.getElementById('err');
@@ -46,12 +46,11 @@ const SOURCES = [
   'https://unpkg.com/three@0.160.0/build/three.module.js',
   'https://esm.sh/three@0.160.0'
 ];
-
 let THREE = null;
 for (const url of SOURCES) {
-  try { THREE = await import(url); break; } catch (e) { /* try the next mirror */ }
+  try { THREE = await import(url); break; } catch (e) { /* next mirror */ }
 }
-if (!THREE) { fail('three.js could not be fetched from any mirror. the network here is blocking the libraries.'); throw new Error('three unavailable'); }
+if (!THREE) { fail('three.js could not be fetched from any mirror.'); throw new Error('three unavailable'); }
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -64,30 +63,34 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x050405);
 
-const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 60);
-camera.position.set(0, 0.05, 7.6);
-camera.lookAt(0, 0.05, 0);
+const FOV = 40;
+const CAM_Z = 7.6;
+const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 60);
+camera.position.set(0, 0, CAM_Z);
 
 const key = new THREE.DirectionalLight(0xfff4e2, 1.35);
 key.position.set(-3.4, 3.2, 5);
 scene.add(key);
-
 const fill = new THREE.DirectionalLight(0xf3e6cf, 0.6);
 fill.position.set(4.2, 1.6, 3.4);
 scene.add(fill);
-
 const spot = new THREE.SpotLight(0xfff7ec, 20, 14, Math.PI / 4.4, 0.75, 1.7);
 spot.position.set(0, 5.2, 4.2);
 spot.target.position.set(0, -1, 0);
 scene.add(spot, spot.target);
-
 scene.add(new THREE.HemisphereLight(0x241f1b, 0x040304, 0.5));
 scene.add(new THREE.AmbientLight(0x161311, 0.85));
 
-// traveller: two overlapping halves on one track. the cloth keeps its width, so
-// as each half is squeezed into less space the pleats narrow, deepen and darken.
-const W = 4.7, H = 6.6, NX = 240, NY = 8;
-const PLEATS = 6.5;
+// everything is measured against what the camera can actually see, so the draw
+// reads the same on a phone as on a wide screen
+let VIS_H = 1, VIS_W = 1;
+function measure() {
+  VIS_H = 2 * Math.tan((FOV / 2) * Math.PI / 180) * CAM_Z;
+  VIS_W = VIS_H * (innerWidth / innerHeight);
+}
+measure();
+
+const NX = 240, NY = 8, PLEATS = 6.5;
 const phase = Math.random() * Math.PI * 2;
 
 const velvet = new THREE.MeshStandardMaterial({
@@ -99,7 +102,7 @@ const velvet = new THREE.MeshStandardMaterial({
 });
 
 function makePanel(side) {
-  const geo = new THREE.PlaneGeometry(W, H, NX, NY);
+  const geo = new THREE.PlaneGeometry(1, 1, NX, NY);
   const base = Float32Array.from(geo.attributes.position.array);
   const colours = new Float32Array(geo.attributes.position.count * 3);
   geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
@@ -112,13 +115,21 @@ function makePanel(side) {
 const panels = [makePanel(-1), makePanel(1)];
 
 const pelmet = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.3, 0.3, W * 2 + 0.6, 32, 1, true, 0, Math.PI),
+  new THREE.CylinderGeometry(0.06, 0.06, 1, 32, 1, true, 0, Math.PI),
   new THREE.MeshStandardMaterial({ color: 0x0d0b0e, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide })
 );
 pelmet.rotation.z = Math.PI / 2;
-pelmet.rotation.y = Math.PI / 2;
-pelmet.position.set(0, H / 2 + 0.02, 0.34);
 scene.add(pelmet);
+
+function layoutDecor() {
+  pelmet.scale.set(VIS_W * 1.02, VIS_H * 0.06, VIS_H * 0.06);
+  pelmet.position.set(0, VIS_H * 0.44, 0.25);
+}
+
+// a half covers half the screen when closed, gathers to a third of that and
+// travels out by a little under a full screen width
+const CLOSED_HALF = () => VIS_W * 0.26;
+const TRAVEL = () => VIS_W * 0.66;
 
 function shape(mesh, pTop, pHem, time) {
   const { side, base, geo, colours } = mesh.userData;
@@ -127,21 +138,20 @@ function shape(mesh, pTop, pHem, time) {
   for (let i = 0; i < pos.count; i++) {
     const bx = base[i * 3];
     const by = base[i * 3 + 1];
-    const u = (bx + W / 2) / W;
-    const v = (by + H / 2) / H;
+    const u = bx + 0.5;          // 0 outer edge, 1 leading edge
+    const v = by + 0.5;          // 0 hem, 1 track
 
     const p = pHem + (pTop - pHem) * Math.pow(v, 0.8);
 
     const angle = (u * PLEATS + phase) * Math.PI * 2;
     const crease = Math.sin(angle);
-    const depth = (0.16 + 0.52 * p) * (0.4 + 0.6 * u);
-
-    const belly = Math.sin(u * Math.PI) * 0.16;
-    const swing = Math.sin(time * 1.1 + side * 0.7) * 0.03 * (1 - v) * (1 - p * 0.5);
+    const depth = (0.02 + 0.1 * p) * (0.4 + 0.6 * u);
+    const belly = Math.sin(u * Math.PI) * 0.035;
+    const swing = Math.sin(time * 1.1 + side * 0.7) * 0.006 * (1 - v) * (1 - p * 0.5);
 
     pos.setZ(i, crease * depth + belly);
     pos.setX(i, bx + swing);
-    pos.setY(i, by - p * 0.26 * Math.pow(1 - u, 1.5));
+    pos.setY(i, by - p * 0.03 * Math.pow(1 - u, 1.5));
 
     const lit = 0.5 + 0.5 * crease;
     const v0 = 0.06 + 0.94 * Math.pow(lit, 2.6);
@@ -154,10 +164,10 @@ function shape(mesh, pTop, pHem, time) {
   geo.attributes.color.needsUpdate = true;
   geo.computeVertexNormals();
 
-  const span = 1 - 0.66 * pTop;
-  mesh.position.x = side * (W / 2) * (1 + pTop * 1.12);
-  mesh.scale.x = span;
-  mesh.position.z = -pTop * 0.1;
+  const halfWidth = CLOSED_HALF() * (1 - 0.7 * pTop);
+  mesh.scale.set(halfWidth * 2, VIS_H * 1.04, VIS_W * 0.5);
+  mesh.position.x = side * (CLOSED_HALF() + TRAVEL() * pTop);
+  mesh.position.z = -pTop * 0.05;
 }
 
 let open = 0, hem = 0, target = 0, tween = null;
@@ -166,9 +176,8 @@ const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) 
 
 const stage = document.getElementById('stage');
 const hint = document.getElementById('hint');
-
 let auto = true;
-let nextAuto = 1.2;
+let nextAuto = 1.0;
 
 function toggle() {
   target = target ? 0 : 1;
@@ -190,7 +199,7 @@ function frame() {
 
   if (auto && !tween && time > nextAuto) {
     toggle();
-    nextAuto = time + 7.5;
+    nextAuto = time + 8;
   }
 
   if (tween) {
@@ -205,12 +214,16 @@ function frame() {
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
+
+layoutDecor();
 frame();
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  measure();
+  layoutDecor();
 });
 </script>
 </body>
