@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gift box — fold / unfold</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0d0d0f; overflow: hidden; }
+  canvas { display: block; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 18px; text-align: center;
+    font: 13px/1.4 -apple-system, system-ui, sans-serif; color: #8a8a90;
+    letter-spacing: .02em; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hint">tap to fold / unfold</div>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0d0f);
+
+const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(2.6, 2.1, 3.4);
+camera.lookAt(0, 0.35, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ---- light
+scene.add(new THREE.HemisphereLight(0xffffff, 0x202028, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.1);
+key.position.set(3, 6, 4);
+key.castShadow = true;
+key.shadow.mapSize.set(102４, 1024);
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 20;
+key.shadow.camera.left = -4;
+key.shadow.camera.right = 4;
+key.shadow.camera.top = 4;
+key.shadow.camera.bottom = -4;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xffd9a0, 0.7);
+rim.position.set(-4, 2, -3);
+scene.add(rim);
+
+// ---- floor
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(9, 64),
+  new THREE.MeshStandardMaterial({ color: 0x17171b, roughness: 0.9, metalness: 0 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.001;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ---- materials
+const paper = new THREE.MeshStandardMaterial({ color: 0xf3ece0, roughness: 0.55, metalness: 0.02 });
+const paperIn = new THREE.MeshStandardMaterial({ color: 0xe6dccb, roughness: 0.7, metalness: 0.02, side: THREE.DoubleSide });
+const ribbon = new THREE.MeshStandardMaterial({ color: 0xb8863f, roughness: 0.35, metalness: 0.55 });
+
+const S = 1.0;      // wall width
+const H = 0.85;     // wall height
+const T = 0.028;    // thickness
+
+const box = new THREE.Group();
+scene.add(box);
+
+// base
+const base = new THREE.Mesh(new THREE.BoxGeometry(S, T, S), paper);
+base.position.y = T / 2;
+base.castShadow = base.receiveShadow = true;
+box.add(base);
+
+// four walls, pivot at the bottom edge so they fold outward like card
+const walls = [];
+const wallSpecs = [
+  { axis: 'x', sign:  1, rot: 0 },
+  { axis: 'x', sign: -1, rot: Math.PI },
+  { axis: 'z', sign:  1, rot: -Math.PI / 2 },
+  { axis: 'z', sign: -1, rot: Math.PI / 2 },
+];
+
+for (const spec of wallSpecs) {
+  const pivot = new THREE.Group();
+  // place the pivot on the outer bottom edge of the base
+  if (spec.axis === 'x') {
+    pivot.position.set(spec.sign * S / 2, T, 0);
+  } else {
+    pivot.position.set(0, T, spec.sign * S / 2);
+  }
+  pivot.rotation.y = spec.rot;
+  box.add(pivot);
+
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(S, H, T), paper);
+  wall.position.set(0, H / 2, 0);
+  wall.castShadow = wall.receiveShadow = true;
+  pivot.add(wall);
+
+  // inner face, slightly lighter, so the fold reads when open
+  const inner = new THREE.Mesh(new THREE.PlaneGeometry(S * 0.96, H * 0.96), paperIn);
+  inner.position.set(0, H / 2, T / 2 + 0.001);
+  pivot.add(inner);
+
+  walls.push(pivot);
+}
+
+// lid, hinged at the back edge
+const lidPivot = new THREE.Group();
+lidPivot.position.set(0, T + H, -S / 2);
+box.add(lidPivot);
+const lid = new THREE.Mesh(new THREE.BoxGeometry(S + T * 2, T, S + T * 2), paper);
+lid.position.set(0, T / 2, (S + T * 2) / 2 - T);
+lid.castShadow = lid.receiveShadow = true;
+lidPivot.add(lid);
+
+// ribbon: two strips across the base and up the lid
+const ribbonGroup = new THREE.Group();
+box.add(ribbonGroup);
+for (const r of [0, Math.PI / 2]) {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.004, S + T * 2), ribbon);
+  strip.rotation.y = r;
+  strip.position.y = T + 0.004;
+  strip.castShadow = true;
+  ribbonGroup.add(strip);
+}
+const knot = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.028, 12, 32), ribbon);
+knot.rotation.x = Math.PI / 2;
+knot.position.y = T + 0.03;
+knot.castShadow = true;
+ribbonGroup.add(knot);
+
+// ---- animation state
+target = 0; // filled below
+let target = 0;
+let current = 0;
+let autoDirection = 1;
+
+const params = {
+  openLid: Math.PI * 0.62,
+  foldWall: Math.PI * 0.5,
+  ribbonLift: 0.5,
+};
+
+function ease(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+function apply(t) {
+  const e = ease(t);
+  lidPivot.rotation.x = -params.openLid * e;
+  ribbonGroup.position.y = params.ribbonLift * e;
+  ribbonGroup.scale.setScalar(1 - 0.55 * e);
+  ribbonGroup.children.forEach((c) => { c.material.opacity = 1; });
+  walls.forEach((w) => { w.rotation.x = params.foldWall * e; });
+  box.rotation.y = -0.35 + 0.25 * e;
+}
+
+addEventListener('pointerdown', () => { target = target > 0.5 ? 0 : 1; });
+
+// gentle idle: open and close once on load, then wait for a tap
+setTimeout(() => { target = 1; }, 700);
+setTimeout(() => { target = 0; }, 2600);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  current += (target - current) * Math.min(1, dt * 3.2);
+  apply(current);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+</body>
+</html>
