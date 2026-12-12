@@ -1,6 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Submit mark → tick</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f3f0ea; font-family: -apple-system, system-ui, sans-serif; }
+  .wrap { display: grid; place-items: center; height: 100%; gap: 22px; }
+  .row { display: flex; gap: 22px; align-items: center; justify-content: center; }
+  .btn {
+    width: 46px; height: 46px; border-radius: 999px; border: 1px solid #202024;
+    background: #202024; color: #f3f0ea; display: grid; place-items: center; padding: 0;
+  }
+  .label { font: 12px/1 system-ui; color: #755f49; text-align: center; margin: 8px 0 0; }
+
+  .mark { position: relative; display: block; width: 20px; height: 20px; }
+  .mark i {
+    position: absolute; top: 0; left: 0; width: 6px; height: 6px; border-radius: 2px;
+    background: currentColor; transform-origin: center;
+    transition: transform .38s cubic-bezier(.34,1.4,.64,1), border-radius .3s ease;
+  }
+  .mark i:nth-child(1) { transform: translate(2px, 2px); }
+  .mark i:nth-child(2) { transform: translate(12px, 2px); }
+  .mark i:nth-child(3) { transform: translate(2px, 12px); }
+  .mark i:nth-child(4) { transform: translate(12px, 12px); }
+
   /* the tick: one thin bar in from the left, three out to the upper right */
   .good .mark i { border-radius: 1.5px; }
   .good .mark i:nth-child(1) { transform: translate(0.3px, 8.3px) rotate(45deg) scale(1, 0.66); }
   .good .mark i:nth-child(2) { transform: translate(4.2px, 8.4px) rotate(-41deg) scale(0.95, 0.66); }
   .good .mark i:nth-child(3) { transform: translate(8.3px, 4.9px) rotate(-41deg) scale(0.95, 0.66); }
   .good .mark i:nth-child(4) { transform: translate(12.4px, 1.4px) rotate(-41deg) scale(0.95, 0.66); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="row">
+    <div>
+      <div class="btn"><span class="mark"><i></i><i></i><i></i><i></i></span></div>
+      <p class="label">mark</p>
+    </div>
+    <div>
+      <div class="btn good"><span class="mark"><i></i><i></i><i></i><i></i></span></div>
+      <p class="label">tick</p>
+    </div>
+  </div>
+</div>
+</body>
+</html>
