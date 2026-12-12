@@ -10,24 +10,12 @@
   html, body { margin: 0; height: 100%; background: #050405; }
   body { overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   canvas { display: block; }
-  .hint {
-    position: fixed; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom));
-    text-align: center; color: rgba(243,240,234,.62); font-size: 12px; letter-spacing: .16em;
-    text-transform: uppercase; pointer-events: none; transition: opacity .6s ease;
-  }
-  .stage {
-    position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
-    opacity: 0; transition: opacity 1.4s ease; pointer-events: none;
-  }
+  .hint { position: fixed; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); text-align: center; color: rgba(243,240,234,.6); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; pointer-events: none; }
+  .stage { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; opacity: 0; transition: opacity 1.4s ease; pointer-events: none; }
   .stage.on { opacity: 1; }
   .stage h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 3rem); color: #f3f0ea; font-weight: 400; letter-spacing: .04em; }
   .stage p { margin: .7rem 0 0; color: rgba(243,240,234,.5); font-size: .82rem; letter-spacing: .1em; }
-  #err {
-    position: fixed; left: 12px; right: 12px; top: 12px; z-index: 5;
-    padding: 10px 12px; border: 1px solid #7a3b34; border-radius: 10px;
-    background: rgba(40,14,12,.92); color: #ffd9d2; font-size: 12px; line-height: 1.4;
-    white-space: pre-wrap; display: none;
-  }
+  #err { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 5; padding: 10px 12px; border: 1px solid #7a3b34; border-radius: 10px; background: rgba(40,14,12,.92); color: #ffd9d2; font-size: 12px; white-space: pre-wrap; display: none; }
 </style>
 </head>
 <body>
@@ -37,52 +25,40 @@
 
 <script type="module">
 const errBox = document.getElementById('err');
-const fail = (msg) => { errBox.style.display = 'block'; errBox.textContent = msg; };
-window.addEventListener('error', (e) => fail('load error: ' + (e.message || 'unknown')));
-window.addEventListener('unhandledrejection', (e) => fail('module error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason)));
+const fail = (m) => { errBox.style.display = 'block'; errBox.textContent = (m && (m.message || m.reason)) || m; };
+window.addEventListener('error', fail);
+window.addEventListener('unhandledrejection', (e) => fail(e.reason));
 
-const SOURCES = [
-  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
-  'https://unpkg.com/three@0.160.0/build/three.module.js',
-  'https://esm.sh/three@0.160.0'
-];
-let THREE = null;
-for (const url of SOURCES) {
-  try { THREE = await import(url); break; } catch (e) { /* next mirror */ }
-}
-if (!THREE) { fail('three.js could not be fetched from any mirror.'); throw new Error('three unavailable'); }
+const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.1;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050405);
+scene.background = new THREE.Color(0x060506);
 
-const FOV = 40;
-const CAM_Z = 7.6;
+const FOV = 38, CAM_Z = 7.4;
 const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 60);
 camera.position.set(0, 0, CAM_Z);
 
-const key = new THREE.DirectionalLight(0xfff4e2, 1.35);
-key.position.set(-3.4, 3.2, 5);
+const key = new THREE.DirectionalLight(0xfff6e8, 1.0);
+key.position.set(-2.6, 2.4, 5);
 scene.add(key);
-const fill = new THREE.DirectionalLight(0xf3e6cf, 0.6);
-fill.position.set(4.2, 1.6, 3.4);
+const fill = new THREE.DirectionalLight(0xf0e2cb, 0.4);
+fill.position.set(3.6, 1.2, 3.2);
 scene.add(fill);
-const spot = new THREE.SpotLight(0xfff7ec, 20, 14, Math.PI / 4.4, 0.75, 1.7);
-spot.position.set(0, 5.2, 4.2);
-spot.target.position.set(0, -1, 0);
+const spot = new THREE.SpotLight(0xfff8ef, 12, 18, Math.PI / 4.6, 0.85, 1.8);
+spot.position.set(0, 5.4, 4.6);
+spot.target.position.set(0, -1.4, 0);
 scene.add(spot, spot.target);
-scene.add(new THREE.HemisphereLight(0x241f1b, 0x040304, 0.5));
-scene.add(new THREE.AmbientLight(0x161311, 0.85));
+scene.add(new THREE.HemisphereLight(0x1b1815, 0x050405, 0.3));
+scene.add(new THREE.AmbientLight(0x141210, 0.8));
 
-// everything is measured against what the camera can actually see, so the draw
-// reads the same on a phone as on a wide screen
 let VIS_H = 1, VIS_W = 1;
 function measure() {
   VIS_H = 2 * Math.tan((FOV / 2) * Math.PI / 180) * CAM_Z;
@@ -90,14 +66,15 @@ function measure() {
 }
 measure();
 
-const NX = 240, NY = 8, PLEATS = 6.5;
+const NX = 160, NY = 6;
+const PLEATS = 3.6;
 const phase = Math.random() * Math.PI * 2;
 
 const velvet = new THREE.MeshStandardMaterial({
   color: 0xffffff,
   vertexColors: true,
-  roughness: 0.82,
-  metalness: 0.08,
+  roughness: 0.95,
+  metalness: 0.03,
   side: THREE.DoubleSide,
 });
 
@@ -115,21 +92,16 @@ function makePanel(side) {
 const panels = [makePanel(-1), makePanel(1)];
 
 const pelmet = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.06, 0.06, 1, 32, 1, true, 0, Math.PI),
-  new THREE.MeshStandardMaterial({ color: 0x0d0b0e, roughness: 0.55, metalness: 0.12, side: THREE.DoubleSide })
+  new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, true, 0, Math.PI),
+  new THREE.MeshStandardMaterial({ color: 0x0e0c10, roughness: 0.6, metalness: 0.08, side: THREE.DoubleSide })
 );
 pelmet.rotation.z = Math.PI / 2;
 scene.add(pelmet);
 
 function layoutDecor() {
-  pelmet.scale.set(VIS_W * 1.02, VIS_H * 0.06, VIS_H * 0.06);
-  pelmet.position.set(0, VIS_H * 0.44, 0.25);
+  pelmet.scale.set(VIS_H * 0.045, VIS_W * 1.03, VIS_H * 0.045);
+  pelmet.position.set(0, VIS_H * 0.47, 0.2);
 }
-
-// a half covers half the screen when closed, gathers to a third of that and
-// travels out by a little under a full screen width
-const CLOSED_HALF = () => VIS_W * 0.26;
-const TRAVEL = () => VIS_W * 0.66;
 
 function shape(mesh, pTop, pHem, time) {
   const { side, base, geo, colours } = mesh.userData;
@@ -138,46 +110,44 @@ function shape(mesh, pTop, pHem, time) {
   for (let i = 0; i < pos.count; i++) {
     const bx = base[i * 3];
     const by = base[i * 3 + 1];
-    const u = bx + 0.5;          // 0 outer edge, 1 leading edge
-    const v = by + 0.5;          // 0 hem, 1 track
+    const u = bx + 0.5;
+    const v = by + 0.5;
 
     const p = pHem + (pTop - pHem) * Math.pow(v, 0.8);
-
     const angle = (u * PLEATS + phase) * Math.PI * 2;
-    const crease = Math.sin(angle);
-    const depth = (0.02 + 0.1 * p) * (0.4 + 0.6 * u);
-    const belly = Math.sin(u * Math.PI) * 0.035;
-    const swing = Math.sin(time * 1.1 + side * 0.7) * 0.006 * (1 - v) * (1 - p * 0.5);
+    const crease = Math.cos(angle);
+
+    const depth = (0.014 + 0.05 * p) * (0.85 + 0.15 * Math.sin(v * 3.1 + phase));
+    const belly = Math.sin(u * Math.PI) * 0.022;
+    const swing = Math.sin(time * 0.9 + side * 0.8) * 0.005 * (1 - v) * (1 - p * 0.5);
 
     pos.setZ(i, crease * depth + belly);
     pos.setX(i, bx + swing);
-    pos.setY(i, by - p * 0.03 * Math.pow(1 - u, 1.5));
+    pos.setY(i, by - p * 0.03 * Math.pow(1 - u, 1.4));
 
     const lit = 0.5 + 0.5 * crease;
-    const v0 = 0.06 + 0.94 * Math.pow(lit, 2.6);
-    colours[i * 3] = v0;
-    colours[i * 3 + 1] = v0 * 0.97;
-    colours[i * 3 + 2] = v0 * 0.92;
+    const shade = 0.26 + 0.74 * Math.pow(lit, 1.25);
+    colours[i * 3] = shade;
+    colours[i * 3 + 1] = shade * 0.96;
+    colours[i * 3 + 2] = shade * 0.89;
   }
 
   pos.needsUpdate = true;
   geo.attributes.color.needsUpdate = true;
   geo.computeVertexNormals();
 
-  const halfWidth = CLOSED_HALF() * (1 - 0.7 * pTop);
-  mesh.scale.set(halfWidth * 2, VIS_H * 1.04, VIS_W * 0.5);
-  mesh.position.x = side * (CLOSED_HALF() + TRAVEL() * pTop);
+  const halfWidth = VIS_W * 0.27 * (1 - 0.6 * pTop);
+  mesh.scale.set(halfWidth * 2, VIS_H * 1.05, VIS_W * 0.5);
+  mesh.position.x = side * (VIS_W * 0.27 + VIS_W * 0.6 * pTop);
   mesh.position.z = -pTop * 0.05;
 }
 
 let open = 0, hem = 0, target = 0, tween = null;
-const DURATION = 2.8;
+const DURATION = 2.4;
 const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
 const stage = document.getElementById('stage');
 const hint = document.getElementById('hint');
-let auto = true;
-let nextAuto = 1.0;
 
 function toggle() {
   target = target ? 0 : 1;
@@ -185,36 +155,23 @@ function toggle() {
   stage.classList.toggle('on', target === 1);
 }
 
-addEventListener('pointerdown', () => {
-  auto = false;
-  toggle();
-  hint.hidden = true;
-});
+addEventListener('pointerdown', () => { toggle(); hint.hidden = true; window.__tapped = true; });
+window.__toggle = toggle;
 
 const clock = new THREE.Clock();
-
 function frame() {
   const time = clock.getElapsedTime();
   const dt = Math.min(0.05, clock.getDelta());
-
-  if (auto && !tween && time > nextAuto) {
-    toggle();
-    nextAuto = time + 8;
-  }
-
   if (tween) {
     const p = Math.min(1, (performance.now() - tween.start) / tween.dur);
     open = tween.from + (tween.to - tween.from) * easeInOut(p);
     if (p >= 1) tween = null;
   }
-
-  hem += (open - hem) * Math.min(1, dt * 3.2);
-
+  hem += (open - hem) * Math.min(1, dt * 3.0);
   panels.forEach((panel) => shape(panel, open, hem, time));
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
-
 layoutDecor();
 frame();
 
