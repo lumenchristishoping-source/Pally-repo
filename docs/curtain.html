@@ -9,9 +9,12 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #050405; }
   body { overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  canvas { display: block; }
-  .hint { position: fixed; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); text-align: center; color: rgba(243,240,234,.6); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; pointer-events: none; }
-  .stage { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; opacity: 0; transition: opacity 1.4s ease; pointer-events: none; }
+  #canvas { position: fixed; inset: 0; z-index: 1; }
+  #canvas canvas { display: block; }
+  .panel { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
+  .pelmet { position: fixed; left: -2vw; right: -2vw; top: -3vh; height: 10.5vh; z-index: 2; pointer-events: none; border-radius: 0 0 50% 50% / 0 0 100% 100%; background: radial-gradient(120% 150% at 50% -20%, #18141c 0%, #0d0b11 58%, #070609 100%); }
+  .hint { position: fixed; left: 0; right: 0; bottom: max(20px, env(safe-area-inset-bottom)); text-align: center; color: rgba(243,240,234,.6); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; pointer-events: none; z-index: 4; }
+  .stage { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; text-align: center; opacity: 0; transition: opacity 1.4s ease; pointer-events: none; }
   .stage.on { opacity: 1; }
   .stage h1 { margin: 0; font-size: clamp(1.7rem, 6vw, 3rem); color: #f3f0ea; font-weight: 400; letter-spacing: .04em; }
   .stage p { margin: .7rem 0 0; color: rgba(243,240,234,.5); font-size: .82rem; letter-spacing: .1em; }
@@ -22,166 +25,300 @@
 <div id="err"></div>
 <div class="stage" id="stage"><div><h1>Behind the curtain</h1><p>Tap anywhere to close it</p></div></div>
 <div class="hint" id="hint">Tap to open and close</div>
+<div class="pelmet"></div>
+<div id="canvas">
+  <div class="panel" id="panel-left"></div>
+  <div class="panel" id="panel-right"></div>
+</div>
 
-<script type="module">
-const errBox = document.getElementById('err');
-const fail = (m) => { errBox.style.display = 'block'; errBox.textContent = (m && (m.message || m.reason)) || m; };
-window.addEventListener('error', fail);
-window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+<script>
+(function () {
+  'use strict';
 
-const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+  var errBox = document.getElementById('err');
+  var fail = function (m) {
+    errBox.style.display = 'block';
+    errBox.textContent = (m && (m.message || m.reason)) || String(m);
+  };
+  window.addEventListener('error', function (e) { fail(e.error || e.message || 'script error'); });
+  window.addEventListener('unhandledrejection', function (e) { fail(e.reason); });
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-document.body.appendChild(renderer.domElement);
+  var CDN = 'https://cdn.jsdelivr.net/npm/curtainsjs@8.1.6/dist/curtains.umd.min.js';
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x060506);
+  /* Vertex shader: one plane per curtain panel, a grid of 160 x 6 vertices.
+     aTextureCoord runs 0..1 across the panel (u) and 0..1 up it (v).
+     The pleats live in the fragment shader; the vertex shader bends the cloth:
+     top leads (uTop), hem follows late (uHem), the cloth sways a little. */
+  var VERT = [
+    '#ifdef GL_ES',
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+    'precision highp float;',
+    '#else',
+    'precision mediump float;',
+    '#endif',
+    '#endif',
+    '',
+    'attribute vec3 aVertexPosition;',
+    'attribute vec2 aTextureCoord;',
+    '',
+    'uniform mat4 uMVMatrix;',
+    'uniform mat4 uPMatrix;',
+    '',
+    'uniform float uTop;',
+    'uniform float uHem;',
+    'uniform float uTime;',
+    'uniform float uSide;',
+    'uniform float uPhase;',
+    '',
+    'varying float vU;',
+    'varying float vV;',
+    'varying float vDepth;',
+    '',
+    'const float PI = 3.14159265;',
+    'const float PLEATS = 3.6;',
+    '',
+    'void main() {',
+    '  float u = aTextureCoord.x;',
+    '  float v = aTextureCoord.y;',
+    '',
+    '  float p = uHem + (uTop - uHem) * pow(v, 0.8);',
+    '  float depth = (0.014 + 0.05 * p) * (0.85 + 0.15 * sin(v * 3.1 + uPhase));',
+    '  float swing = sin(uTime * 0.9 + uSide * 0.8) * 0.005 * (1.0 - v) * (1.0 - p * 0.5);',
+    '',
+    '  vec3 pos = aVertexPosition;',
+    '  pos.x += swing * 2.0;',
+    '  pos.y -= 2.0 * p * 0.03 * pow(1.0 - u, 1.4);',
+    '',
+    '  gl_Position = uPMatrix * uMVMatrix * vec4(pos, 1.0);',
+    '',
+    '  vU = u;',
+    '  vV = v;',
+    '  vDepth = depth;',
+    '}'
+  ].join('\n');
 
-const FOV = 38, CAM_Z = 7.4;
-const camera = new THREE.PerspectiveCamera(FOV, innerWidth / innerHeight, 0.1, 60);
-camera.position.set(0, 0, CAM_Z);
+  /* Fragment shader: the same crease curve as the three.js build, evaluated
+     per pixel so the folds stay smooth instead of banding across vertices.
+     Lit flanks are ivory, valleys fall to a warm near-black, the hem sits in
+     a little shadow, and a whisper of grain hides 8-bit banding. */
+  var FRAG = [
+    '#ifdef GL_ES',
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+    'precision highp float;',
+    '#else',
+    'precision mediump float;',
+    '#endif',
+    '#endif',
+    '',
+    'uniform float uSide;',
+    'uniform float uPhase;',
+    '',
+    'varying float vU;',
+    'varying float vV;',
+    'varying float vDepth;',
+    '',
+    'const float PI = 3.14159265;',
+    'const float PLEATS = 3.6;',
+    '',
+    'float hash(vec2 p) {',
+    '  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);',
+    '}',
+    '',
+    'void main() {',
+    '  float angle = (vU * PLEATS + uPhase) * PI * 2.0;',
+    '  float crease = cos(angle);',
+    '  float lit = 0.5 + 0.5 * crease;',
+    '  float shade = 0.26 + 0.74 * pow(lit, 1.25);',
+    '',
+    '  vec3 ivory = vec3(0.955, 0.915, 0.835);',
+    '  vec3 umber = vec3(0.082, 0.068, 0.060);',
+    '  vec3 col = mix(umber, ivory, pow(shade, 1.05));',
+    '',
+    '  col *= mix(0.74, 1.0, smoothstep(0.0, 0.86, vV));',
+    '',
+    '  float outer = mix(vU, 1.0 - vU, step(uSide, 0.0));',
+    '  col *= mix(0.86, 1.0, smoothstep(0.0, 0.30, 1.0 - outer));',
+    '',
+    '  float valley = 1.0 - smoothstep(0.0, 0.5, lit);',
+    '  col *= 1.0 - 0.18 * valley * smoothstep(0.018, 0.060, vDepth);',
+    '',
+    '  col += (hash(gl_FragCoord.xy) - 0.5) * 0.012;',
+    '',
+    '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);',
+    '}'
+  ].join('\n');
 
-const key = new THREE.DirectionalLight(0xfff6e8, 1.0);
-key.position.set(-2.6, 2.4, 5);
-scene.add(key);
-const fill = new THREE.DirectionalLight(0xf0e2cb, 0.4);
-fill.position.set(3.6, 1.2, 3.2);
-scene.add(fill);
-const spot = new THREE.SpotLight(0xfff8ef, 12, 18, Math.PI / 4.6, 0.85, 1.8);
-spot.position.set(0, 5.4, 4.6);
-spot.target.position.set(0, -1.4, 0);
-scene.add(spot, spot.target);
-scene.add(new THREE.HemisphereLight(0x1b1815, 0x050405, 0.3));
-scene.add(new THREE.AmbientLight(0x141210, 0.8));
-
-let VIS_H = 1, VIS_W = 1;
-function measure() {
-  VIS_H = 2 * Math.tan((FOV / 2) * Math.PI / 180) * CAM_Z;
-  VIS_W = VIS_H * (innerWidth / innerHeight);
-}
-measure();
-
-const NX = 160, NY = 6;
-const PLEATS = 3.6;
-const phase = Math.random() * Math.PI * 2;
-
-const velvet = new THREE.MeshStandardMaterial({
-  color: 0xffffff,
-  vertexColors: true,
-  roughness: 0.95,
-  metalness: 0.03,
-  side: THREE.DoubleSide,
-});
-
-function makePanel(side) {
-  const geo = new THREE.PlaneGeometry(1, 1, NX, NY);
-  const base = Float32Array.from(geo.attributes.position.array);
-  const colours = new Float32Array(geo.attributes.position.count * 3);
-  geo.setAttribute('color', new THREE.BufferAttribute(colours, 3));
-  const mesh = new THREE.Mesh(geo, velvet);
-  mesh.userData = { side, base, geo, colours };
-  scene.add(mesh);
-  return mesh;
-}
-
-const panels = [makePanel(-1), makePanel(1)];
-
-const pelmet = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, true, 0, Math.PI),
-  new THREE.MeshStandardMaterial({ color: 0x0e0c10, roughness: 0.6, metalness: 0.08, side: THREE.DoubleSide })
-);
-pelmet.rotation.z = Math.PI / 2;
-scene.add(pelmet);
-
-function layoutDecor() {
-  pelmet.scale.set(VIS_H * 0.045, VIS_W * 1.03, VIS_H * 0.045);
-  pelmet.position.set(0, VIS_H * 0.47, 0.2);
-}
-
-function shape(mesh, pTop, pHem, time) {
-  const { side, base, geo, colours } = mesh.userData;
-  const pos = geo.attributes.position;
-
-  for (let i = 0; i < pos.count; i++) {
-    const bx = base[i * 3];
-    const by = base[i * 3 + 1];
-    const u = bx + 0.5;
-    const v = by + 0.5;
-
-    const p = pHem + (pTop - pHem) * Math.pow(v, 0.8);
-    const angle = (u * PLEATS + phase) * Math.PI * 2;
-    const crease = Math.cos(angle);
-
-    const depth = (0.014 + 0.05 * p) * (0.85 + 0.15 * Math.sin(v * 3.1 + phase));
-    const belly = Math.sin(u * Math.PI) * 0.022;
-    const swing = Math.sin(time * 0.9 + side * 0.8) * 0.005 * (1 - v) * (1 - p * 0.5);
-
-    pos.setZ(i, crease * depth + belly);
-    pos.setX(i, bx + swing);
-    pos.setY(i, by - p * 0.03 * Math.pow(1 - u, 1.4));
-
-    const lit = 0.5 + 0.5 * crease;
-    const shade = 0.26 + 0.74 * Math.pow(lit, 1.25);
-    colours[i * 3] = shade;
-    colours[i * 3 + 1] = shade * 0.96;
-    colours[i * 3 + 2] = shade * 0.89;
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = function () { resolve(); };
+      s.onerror = function () { reject(new Error('Could not load Curtains.js from the CDN')); };
+      document.head.appendChild(s);
+    });
   }
 
-  pos.needsUpdate = true;
-  geo.attributes.color.needsUpdate = true;
-  geo.computeVertexNormals();
+  function init() {
+    if (typeof window.Curtains !== 'function' || typeof window.Plane !== 'function') {
+      throw new Error('Curtains.js did not load');
+    }
 
-  const halfWidth = VIS_W * 0.27 * (1 - 0.6 * pTop);
-  mesh.scale.set(halfWidth * 2, VIS_H * 1.05, VIS_W * 0.5);
-  mesh.position.x = side * (VIS_W * 0.27 + VIS_W * 0.6 * pTop);
-  mesh.position.z = -pTop * 0.05;
-}
+    var W = function () { return window.innerWidth || 1; };
+    var H = function () { return window.innerHeight || 1; };
 
-let open = 0, hem = 0, target = 0, tween = null;
-const DURATION = 2.4;
-const easeInOut = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+    var curtains = new window.Curtains({
+      container: 'canvas',
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      antialias: true,
+      alpha: true,
+      depth: true,
+      failIfMajorPerformanceCaveat: false,
+      autoResize: false,
+      autoRender: true,
+      watchScroll: false,
+      production: false
+    });
 
-const stage = document.getElementById('stage');
-const hint = document.getElementById('hint');
+    curtains.onError(function () { fail('WebGL could not be created on this device'); });
 
-function toggle() {
-  target = target ? 0 : 1;
-  tween = { from: open, to: target, start: performance.now(), dur: DURATION };
-  stage.classList.toggle('on', target === 1);
-}
+    if (!curtains.gl) { fail('WebGL is not available on this device'); return; }
 
-addEventListener('pointerdown', () => { toggle(); hint.hidden = true; window.__tapped = true; });
-window.__toggle = toggle;
+    var panels = [
+      { el: document.getElementById('panel-left'), side: -1, order: 0, plane: null },
+      { el: document.getElementById('panel-right'), side: 1, order: 1, plane: null }
+    ];
 
-const clock = new THREE.Clock();
-function frame() {
-  const time = clock.getElapsedTime();
-  const dt = Math.min(0.05, clock.getDelta());
-  if (tween) {
-    const p = Math.min(1, (performance.now() - tween.start) / tween.dur);
-    open = tween.from + (tween.to - tween.from) * easeInOut(p);
-    if (p >= 1) tween = null;
+    function setRect(el, x, y, w, h) {
+      el.style.left = x + 'px';
+      el.style.top = y + 'px';
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+    }
+
+    /* Closed layout, taken from the three.js build: each half is 54% of the
+       viewport wide and 105% tall, its inner edge on the centre line. */
+    function layoutBase() {
+      var w = W(), h = H();
+      var pw = 0.54 * w, ph = 1.05 * h;
+      var top = 0.5 * h - ph / 2;
+      setRect(panels[0].el, 0.23 * w - pw / 2, top, pw, ph);
+      setRect(panels[1].el, 0.77 * w - pw / 2, top, pw, ph);
+    }
+    layoutBase();
+
+    var phase = Math.random() * Math.PI * 2;
+
+    function uniformsFor(side) {
+      return {
+        uTop: { name: 'uTop', type: '1f', value: 0 },
+        uHem: { name: 'uHem', type: '1f', value: 0 },
+        uTime: { name: 'uTime', type: '1f', value: 0 },
+        uSide: { name: 'uSide', type: '1f', value: side },
+        uPhase: { name: 'uPhase', type: '1f', value: phase }
+      };
+    }
+
+    /* Curtains falls back to its default shaders when a custom shader fails to
+       compile; catch that warning so the error box can show it. */
+    var shaderErrors = [];
+    var origWarn = console.warn;
+    console.warn = function () {
+      var text = Array.prototype.slice.call(arguments).join(' ');
+      if (/Errors occurred while compiling|Unable to initialize the shader program/i.test(text)) shaderErrors.push(text);
+      return origWarn.apply(console, arguments);
+    };
+    try {
+      panels.forEach(function (p) {
+        p.plane = new window.Plane(curtains, p.el, {
+          vertexShader: VERT,
+          fragmentShader: FRAG,
+          widthSegments: 160,
+          heightSegments: 6,
+          renderOrder: p.order,
+          depthTest: false,
+          cullFace: 'none',
+          alwaysDraw: true,
+          watchScroll: false,
+          autoloadSources: false,
+          uniforms: uniformsFor(p.side)
+        });
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+
+    if (shaderErrors.length) fail(shaderErrors[0]);
+    if (!panels[0].plane || !panels[1].plane) { fail('The curtain planes could not be built'); return; }
+
+    var stage = document.getElementById('stage');
+    var hint = document.getElementById('hint');
+
+    var open = 0, hem = 0, target = 0, tween = null;
+    var DURATION = 2.4;
+    var easeInOut = function (x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+
+    function toggle() {
+      target = target ? 0 : 1;
+      tween = { from: open, to: target, start: performance.now(), dur: DURATION };
+      stage.classList.toggle('on', target === 1);
+    }
+
+    window.addEventListener('pointerdown', function () {
+      toggle();
+      hint.hidden = true;
+      window.__tapped = true;
+    });
+    window.__toggle = toggle;
+    window.__state = function () {
+      return {
+        open: open,
+        hem: hem,
+        target: target,
+        planes: panels.filter(function (p) { return !!p.plane; }).length
+      };
+    };
+
+    var startT = performance.now(), lastT = startT;
+    var scaleVec = new window.Vec2(1, 1);
+    var moveVec = new window.Vec3(0, 0, 0);
+
+    curtains.onRender(function () {
+      var now = performance.now();
+      var dt = Math.min(0.05, Math.max(0, (now - lastT) / 1000));
+      lastT = now;
+      var time = (now - startT) / 1000;
+
+      if (tween) {
+        var k = Math.min(1, (now - tween.start) / tween.dur);
+        open = tween.from + (tween.to - tween.from) * easeInOut(k);
+        if (k >= 1) tween = null;
+      }
+      hem += (open - hem) * Math.min(1, dt * 3.0);
+
+      var w = W();
+      var sx = 1 - 0.6 * open;
+      panels.forEach(function (p) {
+        var plane = p.plane;
+        if (!plane) return;
+        plane.uniforms.uTop.value = open;
+        plane.uniforms.uHem.value = hem;
+        plane.uniforms.uTime.value = time;
+        plane.setScale(scaleVec.set(Math.max(0.05, sx), 1));
+        plane.setRelativeTranslation(moveVec.set(p.side * 0.6 * open * w, 0, 0));
+      });
+    });
+
+    window.addEventListener('resize', function () {
+      layoutBase();
+      curtains.resize(true);
+    });
   }
-  hem += (open - hem) * Math.min(1, dt * 3.0);
-  panels.forEach((panel) => shape(panel, open, hem, time));
-  renderer.render(scene, camera);
-  requestAnimationFrame(frame);
-}
-layoutDecor();
-frame();
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  measure();
-  layoutDecor();
-});
+  loadScript(CDN).then(function () {
+    try { init(); } catch (e) { fail(e); }
+  }, fail);
+})();
 </script>
 </body>
 </html>
