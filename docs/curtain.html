@@ -255,7 +255,7 @@
     var hint = document.getElementById('hint');
 
     var open = 0, hem = 0, target = 0, tween = null;
-    var DURATION = 2.4;
+    var DURATION = 2400; /* milliseconds: performance.now() is in ms */
     var easeInOut = function (x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
     function toggle() {
