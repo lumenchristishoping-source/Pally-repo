@@ -1,1 +1,1 @@
-call execute_code {"runtime": "runtimes/pally-t4", "code": "import subprocess, os\nr = None\ntry:\n    print(\"HELLO from runtime\")\n    import sys\n    print(sys.version)\nexcept Exception as e:\n    print(\"ERR\", repr(e))\n"}
+tools

@@ -54,5 +54,12 @@ out = 'unknown ' + cmd
 if action == 'call':
     name, _, j = rest.partition(' ')
     out = call_tool(name, json.loads(j or '{}'))[:600000]
+elif action == 'tools':
+    res = rpc('tools/list', {})
+    tools = (res or {}).get('result', {}).get('tools', [])
+    rows = []
+    for t in tools:
+        rows.append({'name': t.get('name'), 'desc': (t.get('description') or '')[:300], 'input': json.dumps(t.get('inputSchema', {}))[:700]})
+    out = json.dumps({'count': len(rows), 'tools': rows})
 print(out[:400])
 open('sandbox/last_result.txt', 'w').write(out)
