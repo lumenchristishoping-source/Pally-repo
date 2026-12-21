@@ -1,0 +1,27 @@
+name: Purge runs
+
+on:
+  push:
+    paths:
+      - 'sandbox/purge.txt'
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Delete all runs
+        run: |
+          for round in 1 2 3; do
+            ids=$(curl -s -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/actions/runs?per_page=100" | python3 -c "import sys,json;d=json.load(sys.stdin);print(' '.join(str(r['id']) for r in d.get('workflow_runs',[])))")
+            echo "round $round: $ids" | head -c 300; echo
+            [ -z "$ids" ] && break
+            for id in $ids; do
+              curl -s -o /dev/null -w "%{http_code} $id\n" -X DELETE -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/actions/runs/$id"
+            done
+            sleep 2
+          done
