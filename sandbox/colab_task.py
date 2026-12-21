@@ -26,7 +26,7 @@ def rpc(method, params=None, notify=False):
         h['Mcp-Session-Id'] = STATE['sid']
     req = urllib.request.Request(MCP, data=json.dumps(body).encode(), headers=h)
     try:
-        r = urllib.request.urlopen(req, timeout=600)
+        r = urllib.request.urlopen(req, timeout=900)
     except urllib.error.HTTPError as e:
         print('HTTP', e.code, e.read().decode()[:800])
         sys.exit(1)
@@ -42,10 +42,13 @@ def rpc(method, params=None, notify=False):
 def call_tool(name, args):
     res = rpc('tools/call', {'name': name, 'arguments': args})
     if res and 'error' in res:
-        print('TOOL ERROR', json.dumps(res['error'])[:500])
+        print('TOOL ERROR', json.dumps(res['error'])[:800])
         return ''
     c = (res or {}).get('result', {}).get('content', [])
-    return '\n'.join(x.get('text', '') for x in c if isinstance(x, dict))
+    out = '\n'.join(x.get('text', '') for x in c if isinstance(x, dict))
+    if (res or {}).get('result', {}).get('isError'):
+        print('TOOL ISERROR', out[:800])
+    return out
 
 rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'pally-colab', 'version': '0.1'}})
 rpc('notifications/initialized', None, notify=True)
@@ -55,15 +58,12 @@ tools = rpc('tools/list', {})
 tl = tools.get('result', {}).get('tools', [])
 schemas = {t['name']: t.get('inputSchema') for t in tl}
 
-if cmd == 'specs':
-    for n in ['create_runtime', 'create_session', 'execute_code', 'list_runtime_specs']:
-        print('SCHEMA', n, json.dumps(schemas.get(n))[:1600])
-    print('RUNTIMES', call_tool('list_runtimes', {})[:1500])
-    print('SPECS', call_tool('list_runtime_specs', {})[:3000])
-elif cmd == 'probe':
-    print('TOOLS', [t['name'] for t in tl])
+action, _, rest = cmd.partition(' ')
+if action == 'schema':
+    s = schemas.get(rest)
+    print(json.dumps(s, indent=1)[:6000])
+elif action == 'call':
+    name, _, j = rest.partition(' ')
+    print(call_tool(name, json.loads(j or '{}'))[:6000])
 else:
-    action, _, rest = cmd.partition(' ')
-    if action == 'call':
-        name, _, j = rest.partition(' ')
-        print(call_tool(name, json.loads(j or '{}')))
+    print('unknown', cmd)
