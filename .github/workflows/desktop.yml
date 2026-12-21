@@ -21,7 +21,7 @@ jobs:
           for i in $(seq 1 40); do curl -s -o /dev/null http://localhost:3000 && break; sleep 3; done
           curl -sSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
           chmod +x /tmp/cloudflared
-      - name: Tunnel supervisor (cloudflared quick tunnel, rewrites link on change)
+      - name: Tunnel supervisor
         run: |
           publish() {
             printf 'web: %s/\n' "$1" > sandbox/tmate-link.txt
@@ -31,13 +31,16 @@ jobs:
           }
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
-          for round in $(seq 1 120); do
+          LAST=""
+          for round in $(seq 1 200); do
             if ! pgrep -f 'cloudflared tunnel' > /dev/null; then
               : > /tmp/cf.log
               /tmp/cloudflared tunnel --no-autoupdate --url http://localhost:3000 > /tmp/cf.log 2>&1 &
-              for i in $(seq 1 30); do grep -q 'trycloudflare.com' /tmp/cf.log && break; sleep 2; done
-              BASE=$(grep -o 'https://[A-Za-z0-9.-]*trycloudflare.com' /tmp/cf.log | head -1)
-              if [ -n "$BASE" ]; then publish "$BASE"; else { echo 'no tunnel url'; tail -20 /tmp/cf.log; } >> sandbox/tmate-link.txt; git add sandbox/tmate-link.txt; git commit -m 'tunnel error' || true; git push || true; fi
             fi
-            sleep 15
+            BASE=$(grep -o 'https://[A-Za-z0-9.-]*trycloudflare.com' /tmp/cf.log 2>/dev/null | head -1)
+            if [ -n "$BASE" ] && [ "$BASE" != "$LAST" ]; then
+              LAST="$BASE"
+              publish "$BASE"
+            fi
+            sleep 10
           done
