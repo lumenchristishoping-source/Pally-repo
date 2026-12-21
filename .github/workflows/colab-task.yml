@@ -1,0 +1,18 @@
+name: Colab Task
+
+on:
+  push:
+    paths:
+      - 'sandbox/colab_cmd.txt'
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Colab task
+        env:
+          COLAB_TOKEN: ${{ secrets.COLAB_TOKEN }}
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+        run: python3 sandbox/colab_task.py
