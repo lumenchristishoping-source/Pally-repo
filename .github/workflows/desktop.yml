@@ -10,44 +10,38 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
-      - name: Install desktop stack
+      - name: Enable screen sharing
         run: |
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb dbus-x11 xfce4 xfce4-terminal x11vnc novnc websockify fonts-dejavu > /tmp/apt.log 2>&1
-          sudo curl -sSL -o /usr/local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          sudo chmod +x /usr/local/bin/cloudflared
-      - name: Start desktop and tunnel, publish link
+          sudo launchctl enable system/com.apple.screensharing
+          sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist || true
+          PW=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 10)
+          echo "VNC_PW=$PW" >> "$GITHUB_ENV"
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -configure -clientopts -setvnclegacy -vnclegacy -yes -setvncpw -vncpw "$PW" -restart -activate -access -on || true
+      - name: Install noVNC + websockify
         run: |
-          export DISPLAY=:1
-          Xvfb :1 -screen 0 1440x900x24 > /tmp/xvfb.log 2>&1 &
+          curl -sSL https://github.com/novnc/noVNC/archive/refs/tags/v1.7.0.tar.gz | tar xz -C /tmp
+          python3 -m pip install --quiet --break-system-packages websockify || python3 -m pip install --quiet websockify
+      - name: Start web VNC and tunnel, publish link
+        run: |
+          nohup python3 -m websockify --web /tmp/noVNC-1.7.0 6080 127.0.0.1:5900 > /tmp/ws.log 2>&1 &
           sleep 2
-          dbus-launch --exit-with-session startxfce4 > /tmp/xfce.log 2>&1 &
-          sleep 4
-          x11vnc -display :1 -rfbport 5900 -forever -shared -nopw -listen 127.0.0.1 > /tmp/x11vnc.log 2>&1 &
-          websockify --web=/usr/share/novnc/ 6080 127.0.0.1:5900 > /tmp/novnc.log 2>&1 &
-          sleep 2
-          nohup cloudflared tunnel --no-autoupdate --url http://localhost:6080 > /tmp/tunnel.log 2>&1 &
-          for i in $(seq 1 25); do grep -q 'trycloudflare.com' /tmp/tunnel.log && break; sleep 3; done
-          BASE=$(grep -o 'https://[A-Za-z0-9.-]*trycloudflare.com' /tmp/tunnel.log | head -1)
-          if [ -z "$BASE" ]; then
-            nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > /tmp/sshtunnel.log 2>&1 &
-            for i in $(seq 1 20); do grep -q 'lhr.life' /tmp/sshtunnel.log && break; sleep 3; done
-            BASE=$(grep -o 'https://[A-Za-z0-9.-]*lhr.life' /tmp/sshtunnel.log | head -1)
-          fi
+          nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > /tmp/ssh.log 2>&1 &
+          for i in $(seq 1 25); do grep -q 'lhr.life' /tmp/ssh.log && break; sleep 3; done
+          BASE=$(grep -o 'https://[A-Za-z0-9.-]*lhr.life' /tmp/ssh.log | head -1)
           echo "BASE=$BASE"
           if [ -n "$BASE" ]; then
-            printf 'web: %s/vnc.html?autoconnect=1\n' "$BASE" > sandbox/tmate-link.txt
+            printf 'web: %s/vnc.html?autoconnect=1&password=%s\npassword: %s\n' "$BASE" "$VNC_PW" "$VNC_PW" > sandbox/tmate-link.txt
           else
-            { echo "no tunnel url"; echo '--- tunnel.log'; tail -20 /tmp/tunnel.log; echo '--- sshtunnel.log'; tail -20 /tmp/sshtunnel.log; } > sandbox/tmate-link.txt
+            { echo "no tunnel url"; tail -20 /tmp/ssh.log; tail -20 /tmp/ws.log; } > sandbox/tmate-link.txt
           fi
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           git add sandbox/tmate-link.txt
-          git commit -m "desktop link" || true
+          git commit -m "mac desktop link" || true
           git push || true
       - name: Hold session open
         run: sleep 3660
