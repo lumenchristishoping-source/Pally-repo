@@ -1,1 +1,1 @@
-info create_runtime
+call list_runtime_specs {}
