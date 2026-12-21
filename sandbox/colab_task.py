@@ -26,7 +26,7 @@ def rpc(method, params=None, notify=False):
         h['Mcp-Session-Id'] = STATE['sid']
     req = urllib.request.Request(MCP, data=json.dumps(body).encode(), headers=h)
     try:
-        r = urllib.request.urlopen(req, timeout=120)
+        r = urllib.request.urlopen(req, timeout=600)
     except urllib.error.HTTPError as e:
         print('HTTP', e.code, e.read().decode()[:800])
         sys.exit(1)
@@ -53,13 +53,15 @@ rpc('notifications/initialized', None, notify=True)
 cmd = open('sandbox/colab_cmd.txt').read().strip()
 tools = rpc('tools/list', {})
 tl = tools.get('result', {}).get('tools', [])
-names = [t['name'] for t in tl]
-print('TOOLS', names)
+schemas = {t['name']: t.get('inputSchema') for t in tl}
 
-if cmd == 'probe':
-    for t in tl:
-        props = list((t.get('inputSchema') or {}).get('properties', {}).keys())
-        print('TOOL', t['name'], '-', (t.get('description') or '')[:90].replace('\n', ' '), '| args:', props)
+if cmd == 'specs':
+    for n in ['create_runtime', 'create_session', 'execute_code', 'list_runtime_specs']:
+        print('SCHEMA', n, json.dumps(schemas.get(n))[:1600])
+    print('RUNTIMES', call_tool('list_runtimes', {})[:1500])
+    print('SPECS', call_tool('list_runtime_specs', {})[:3000])
+elif cmd == 'probe':
+    print('TOOLS', [t['name'] for t in tl])
 else:
     action, _, rest = cmd.partition(' ')
     if action == 'call':
