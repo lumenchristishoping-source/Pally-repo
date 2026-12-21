@@ -30,11 +30,20 @@ jobs:
           x11vnc -display :1 -rfbport 5900 -forever -shared -nopw -listen 127.0.0.1 > /tmp/x11vnc.log 2>&1 &
           websockify --web=/usr/share/novnc/ 6080 127.0.0.1:5900 > /tmp/novnc.log 2>&1 &
           sleep 2
-          nohup cloudflared tunnel --url http://localhost:6080 > /tmp/tunnel.log 2>&1 &
-          for i in $(seq 1 40); do grep -q 'trycloudflare.com' /tmp/tunnel.log && break; sleep 3; done
+          nohup cloudflared tunnel --no-autoupdate --url http://localhost:6080 > /tmp/tunnel.log 2>&1 &
+          for i in $(seq 1 25); do grep -q 'trycloudflare.com' /tmp/tunnel.log && break; sleep 3; done
           BASE=$(grep -o 'https://[A-Za-z0-9.-]*trycloudflare.com' /tmp/tunnel.log | head -1)
-          echo "tunnel: $BASE"
-          printf 'web: %s/vnc.html?autoconnect=1\n' "$BASE" > sandbox/tmate-link.txt
+          if [ -z "$BASE" ]; then
+            nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > /tmp/sshtunnel.log 2>&1 &
+            for i in $(seq 1 20); do grep -q 'lhr.life' /tmp/sshtunnel.log && break; sleep 3; done
+            BASE=$(grep -o 'https://[A-Za-z0-9.-]*lhr.life' /tmp/sshtunnel.log | head -1)
+          fi
+          echo "BASE=$BASE"
+          if [ -n "$BASE" ]; then
+            printf 'web: %s/vnc.html?autoconnect=1\n' "$BASE" > sandbox/tmate-link.txt
+          else
+            { echo "no tunnel url"; echo '--- tunnel.log'; tail -20 /tmp/tunnel.log; echo '--- sshtunnel.log'; tail -20 /tmp/sshtunnel.log; } > sandbox/tmate-link.txt
+          fi
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           git add sandbox/tmate-link.txt
