@@ -61,5 +61,12 @@ elif action == 'tools':
     for t in tools:
         rows.append({'name': t.get('name'), 'desc': (t.get('description') or '')[:300], 'input': json.dumps(t.get('inputSchema', {}))[:700]})
     out = json.dumps({'count': len(rows), 'tools': rows})
+elif action == 'info':
+    res = rpc('tools/list', {})
+    tools = (res or {}).get('result', {}).get('tools', [])
+    for t in tools:
+        if t.get('name') == rest.strip():
+            out = json.dumps({'name': t.get('name'), 'desc': t.get('description'), 'input': t.get('inputSchema')})
+            break
 print(out[:400])
 open('sandbox/last_result.txt', 'w').write(out)
