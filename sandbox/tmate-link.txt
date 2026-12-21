@@ -1,1 +1,1 @@
-web: /vnc.html?autoconnect=1
+web: https://39f29b4434e1f7.app.lhr.life/vnc.html?autoconnect=1
