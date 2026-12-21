@@ -28,8 +28,7 @@ def rpc(method, params=None, notify=False):
     try:
         r = urllib.request.urlopen(req, timeout=900)
     except urllib.error.HTTPError as e:
-        print('HTTP', e.code, e.read().decode()[:800])
-        sys.exit(1)
+        return {'http_error': e.code, 'body': e.read().decode()[:800]}
     sid = r.headers.get('Mcp-Session-Id')
     if sid:
         STATE['sid'] = sid
@@ -42,28 +41,18 @@ def rpc(method, params=None, notify=False):
 def call_tool(name, args):
     res = rpc('tools/call', {'name': name, 'arguments': args})
     if res and 'error' in res:
-        print('TOOL ERROR', json.dumps(res['error'])[:800])
-        return ''
+        return 'TOOL ERROR ' + json.dumps(res['error'])[:800]
     c = (res or {}).get('result', {}).get('content', [])
-    out = '\n'.join(x.get('text', '') for x in c if isinstance(x, dict))
-    if (res or {}).get('result', {}).get('isError'):
-        print('TOOL ISERROR', out[:800])
-    return out
+    return '\n'.join(x.get('text', '') for x in c if isinstance(x, dict))
 
 rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'pally-colab', 'version': '0.1'}})
 rpc('notifications/initialized', None, notify=True)
 
 cmd = open('sandbox/colab_cmd.txt').read().strip()
-tools = rpc('tools/list', {})
-tl = tools.get('result', {}).get('tools', [])
-schemas = {t['name']: t.get('inputSchema') for t in tl}
-
 action, _, rest = cmd.partition(' ')
-if action == 'schema':
-    s = schemas.get(rest)
-    print(json.dumps(s, indent=1)[:6000])
-elif action == 'call':
+out = 'unknown ' + cmd
+if action == 'call':
     name, _, j = rest.partition(' ')
-    print(call_tool(name, json.loads(j or '{}'))[:6000])
-else:
-    print('unknown', cmd)
+    out = call_tool(name, json.loads(j or '{}'))[:600000]
+print(out[:400])
+open('sandbox/last_result.txt', 'w').write(out)
