@@ -10,37 +10,30 @@ permissions:
 
 jobs:
   desktop:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
-      - name: Enable screen sharing
+      - name: Start webtop desktop
         run: |
-          sudo launchctl enable system/com.apple.screensharing
-          sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist || true
-          PW=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 10)
-          echo "VNC_PW=$PW" >> "$GITHUB_ENV"
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -configure -clientopts -setvnclegacy -vnclegacy -yes -setvncpw -vncpw "$PW" -restart -activate -access -on || true
-      - name: Install noVNC + websockify
+          sudo docker pull linuxserver/webtop:ubuntu-xfce > /tmp/pull.log 2>&1
+          sudo docker run -d --name webtop -p 3000:3000 -e PUID=1000 -e PGID=1000 -e TZ=Africa/Lagos linuxserver/webtop:ubuntu-xfce > /tmp/run.log 2>&1
+          for i in $(seq 1 40); do curl -s -o /dev/null http://localhost:3000 && break; sleep 3; done
+          curl -s -o /dev/null -w 'webtop http: %{http_code}\n' http://localhost:3000 || true
+      - name: Tunnel and hold session
         run: |
-          curl -sSL https://github.com/novnc/noVNC/archive/refs/tags/v1.7.0.tar.gz | tar xz -C /tmp
-          python3 -m pip install --quiet --break-system-packages websockify || python3 -m pip install --quiet websockify
-      - name: Start web VNC, tunnel and hold session (single step)
-        run: |
-          python3 -m websockify --web /tmp/noVNC-1.7.0 6080 127.0.0.1:5900 > /tmp/ws.log 2>&1 &
-          sleep 2
-          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R 80:localhost:6080 nokey@localhost.run > /tmp/ssh.log 2>&1 &
+          ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=30 -R 80:localhost:3000 nokey@localhost.run > /tmp/ssh.log 2>&1 &
           for i in $(seq 1 25); do grep -q 'lhr.life' /tmp/ssh.log && break; sleep 3; done
           BASE=$(grep -o 'https://[A-Za-z0-9.-]*lhr.life' /tmp/ssh.log | head -1)
           echo "BASE=$BASE"
           if [ -n "$BASE" ]; then
-            printf 'web: %s/vnc.html?autoconnect=1&password=%s\npassword: %s\n' "$BASE" "$VNC_PW" "$VNC_PW" > sandbox/tmate-link.txt
+            printf 'web: %s/\n' "$BASE" > sandbox/tmate-link.txt
           else
-            { echo "no tunnel url"; tail -20 /tmp/ssh.log; tail -20 /tmp/ws.log; } > sandbox/tmate-link.txt
+            { echo "no tunnel url"; tail -20 /tmp/ssh.log; tail -20 /tmp/pull.log; tail -20 /tmp/run.log; } > sandbox/tmate-link.txt
           fi
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           git add sandbox/tmate-link.txt
-          git commit -m "mac desktop link" || true
+          git commit -m "webtop desktop link" || true
           git push || true
           sleep 3660
