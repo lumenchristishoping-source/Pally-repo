@@ -1,1 +1,0 @@
-web: https://technique-betty-rss-holiday.trycloudflare.com/
