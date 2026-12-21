@@ -14,19 +14,19 @@ jobs:
     timeout-minutes: 65
     steps:
       - uses: actions/checkout@v4
-      - name: Install tmate
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmate
-      - name: Start tmate and publish link
+      - name: Start sshx terminal and publish link
         run: |
-          tmate -S /tmp/tmate.sock new-session -d
-          tmate -S /tmp/tmate.sock wait tmate-ready
-          SSH=$(tmate -S /tmp/tmate.sock display -p '#{tmate_ssh}')
-          WEB=$(tmate -S /tmp/tmate.sock display -p '#{tmate_web}')
-          printf 'ssh: %s\nweb: %s\n' "$SSH" "$WEB" > sandbox/tmate-link.txt
+          set -x
+          curl -sSL https://github.com/ekzhang/sshx/releases/latest/download/sshx-x86_64-unknown-linux-musl.tar.gz | tar xz -C /usr/local/bin
+          nohup sshx > /tmp/sshx.log 2>&1 &
+          for i in $(seq 1 20); do grep -q 'https://sshx.io/s/' /tmp/sshx.log && break; sleep 2; done
+          URL=$(grep -o 'https://sshx.io/s/[A-Za-z0-9#]*' /tmp/sshx.log | head -1)
+          cat /tmp/sshx.log
+          printf 'web: %s\n' "$URL" > sandbox/tmate-link.txt
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           git add sandbox/tmate-link.txt
-          git commit -m "tmate link" || true
+          git commit -m "sshx link" || true
           git push || true
       - name: Hold session open
         run: sleep 3660
