@@ -1,1 +1,1 @@
-schema create_runtime
+call create_runtime {"requestId":"5b1c1e9a-6d1f-4c3a-9e33-2b4a57d0a001","runtime":{"runtimeSpec":{"variant":"VARIANT_GPU","accelerator":"T4","shape":"SHAPE_STANDARD"}},"runtimeId":"pally-t4"}
