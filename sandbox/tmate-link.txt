@@ -1,1 +1,2 @@
-web: https://39f29b4434e1f7.app.lhr.life/vnc.html?autoconnect=1
+web: https://59d1c1b875a503.app.lhr.life/vnc.html?autoconnect=1&password=7mt3QugkcI
+password: 7mt3QugkcI
