@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-echo "hello from the Actions runner"
-uname -a
-python3 --version
-pip --version
-curl -fsSL --max-time 20 https://api.github.com/zen || echo "no internet"
+set -x
+curl -sSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+chmod +x /tmp/cloudflared
+/tmp/cloudflared --version
+timeout 50 /tmp/cloudflared tunnel --no-autoupdate --url http://localhost:3000 2>&1 | head -80
