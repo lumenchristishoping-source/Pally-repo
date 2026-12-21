@@ -19,12 +19,12 @@ jobs:
           sudo docker pull linuxserver/webtop:ubuntu-xfce > /tmp/pull.log 2>&1
           sudo docker run -d --name webtop -p 3000:3000 -e PUID=1000 -e PGID=1000 -e TZ=Africa/Lagos linuxserver/webtop:ubuntu-xfce > /tmp/run.log 2>&1
           for i in $(seq 1 40); do curl -s -o /dev/null http://localhost:3000 && break; sleep 3; done
-          curl -s -o /dev/null -w 'webtop http: %{http_code}\n' http://localhost:3000 || true
-      - name: Tunnel supervisor (keeps session alive, rewrites link on reconnect)
+          curl -sSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x /tmp/cloudflared
+      - name: Tunnel supervisor (cloudflared quick tunnel, rewrites link on change)
         run: |
           publish() {
-            local base="$1"
-            printf 'web: %s/\n' "$base" > sandbox/tmate-link.txt
+            printf 'web: %s/\n' "$1" > sandbox/tmate-link.txt
             git add sandbox/tmate-link.txt
             git commit -m "webtop desktop link" || true
             git push || true
@@ -32,12 +32,12 @@ jobs:
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           for round in $(seq 1 120); do
-            if ! pgrep -f 'localhost.run' > /dev/null; then
-              : > /tmp/ssh.log
-              ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -R 80:localhost:3000 nokey@localhost.run > /tmp/ssh.log 2>&1 &
-              for i in $(seq 1 30); do grep -q 'lhr.life' /tmp/ssh.log && break; sleep 2; done
-              BASE=$(grep -o 'https://[A-Za-z0-9.-]*lhr.life' /tmp/ssh.log | head -1)
-              if [ -n "$BASE" ]; then publish "$BASE"; else { echo 'no tunnel url'; tail -20 /tmp/ssh.log; } >> sandbox/tmate-link.txt; git add sandbox/tmate-link.txt; git commit -m 'tunnel error' || true; git push || true; fi
+            if ! pgrep -f 'cloudflared tunnel' > /dev/null; then
+              : > /tmp/cf.log
+              /tmp/cloudflared tunnel --no-autoupdate --url http://localhost:3000 > /tmp/cf.log 2>&1 &
+              for i in $(seq 1 30); do grep -q 'trycloudflare.com' /tmp/cf.log && break; sleep 2; done
+              BASE=$(grep -o 'https://[A-Za-z0-9.-]*trycloudflare.com' /tmp/cf.log | head -1)
+              if [ -n "$BASE" ]; then publish "$BASE"; else { echo 'no tunnel url'; tail -20 /tmp/cf.log; } >> sandbox/tmate-link.txt; git add sandbox/tmate-link.txt; git commit -m 'tunnel error' || true; git push || true; fi
             fi
             sleep 15
           done
