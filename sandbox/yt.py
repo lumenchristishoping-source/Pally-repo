@@ -1,4 +1,4 @@
-import os, sys, json, urllib.parse, urllib.request, urllib.error, datetime
+import os, sys, json, base64, urllib.parse, urllib.request, urllib.error, datetime
 
 def post(url, data):
     req = urllib.request.Request(url, data=data)
@@ -48,8 +48,7 @@ def get_token():
     if not (cid and csec):
         raise RuntimeError('no client_id/client_secret found')
     body = urllib.parse.urlencode({'client_id': cid, 'client_secret': csec, 'refresh_token': tok['refresh_token'], 'grant_type': 'refresh_token'}).encode()
-    tr = post('https://oauth2.googleapis.com/token', body)
-    return tr
+    return post('https://oauth2.googleapis.com/token', body)
 
 def analytics(token, channel_id, start, end):
     q = urllib.parse.urlencode({'ids': 'channel==' + channel_id, 'startDate': start, 'endDate': end, 'metrics': 'views,estimatedMinutesWatched,subscribersGained,subscribersLost'})
@@ -65,19 +64,11 @@ def analytics(token, channel_id, start, end):
 
 def main():
     out = {'generated_at': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    tr = None
     try:
         tr = get_token()
         token = tr['access_token']
         out['granted_scope'] = tr.get('scope')
-    except urllib.error.HTTPError as e:
-        try:
-            err = e.read().decode()[:1200]
-        except Exception:
-            err = ''
-        out['token_error'] = {'http_error': e.code, 'body': err}
-        json.dump(out, open('sandbox/yt_result.txt', 'w'), indent=1)
-        print(json.dumps(out)[:400])
-        return
     except Exception as e:
         out['token_error'] = str(e)[:800]
         json.dump(out, open('sandbox/yt_result.txt', 'w'), indent=1)
@@ -99,35 +90,30 @@ def main():
     for item in ch.get('items', []):
         s = item.get('snippet', {}); st = item.get('statistics', {}); cd = item.get('contentDetails', {}); bs = item.get('brandingSettings', {})
         c = {'id': item.get('id'), 'title': s.get('title'), 'handle': s.get('customUrl'), 'description': (s.get('description') or '')[:300], 'country': s.get('country'), 'publishedAt': s.get('publishedAt'), 'subscriberCount': st.get('subscriberCount'), 'hiddenSubscriberCount': st.get('hiddenSubscriberCount'), 'viewCount': st.get('viewCount'), 'videoCount': st.get('videoCount'), 'commentCount': st.get('commentCount'), 'uploads_playlist': (cd.get('relatedPlaylists') or {}).get('uploads'), 'branding_title': (bs.get('channel') or {}).get('title'), 'keywords': (bs.get('channel') or {}).get('keywords')}
-        up = c['uploads_playlist']
-        uploads = []
-        if up:
-            q2 = urllib.parse.urlencode({'part': 'snippet,contentDetails', 'playlistId': up, 'maxResults': 50})
-            ok2, pl = get('https://www.googleapis.com/youtube/v3/playlistItems?' + q2, token)
-            if ok2:
-                ids = [((it.get('contentDetails') or {}).get('videoId')) for it in pl.get('items', [])]
-                ids = [i for i in ids if i]
-                if ids:
-                    q3 = urllib.parse.urlencode({'part': 'snippet,statistics,contentDetails', 'id': ','.join(ids)})
-                    ok3, vids = get('https://www.googleapis.com/youtube/v3/videos?' + q3, token)
-                    if ok3:
-                        rows = []
-                        for v in vids.get('items', []):
-                            vs = v.get('snippet', {}); vst = v.get('statistics', {})
-                            rows.append({'id': v.get('id'), 'title': vs.get('title'), 'publishedAt': vs.get('publishedAt'), 'views': vst.get('viewCount'), 'likes': vst.get('likeCount'), 'comments': vst.get('commentCount'), 'duration': (v.get('contentDetails') or {}).get('duration')})
-                        rows.sort(key=lambda r: r.get('publishedAt') or '', reverse=True)
-                        uploads = rows[:10]
-                    else:
-                        c['videos_error'] = vids
-            else:
-                c['playlist_error'] = pl
-        c['last_10_uploads'] = uploads
-        if c.get('id'):
-            c['analytics_28d'] = analytics(token, c['id'], start.isoformat(), end.isoformat())
+        thumbs = s.get('thumbnails') or {}
+        c['thumbnails'] = thumbs
+        bimg = bs.get('image') or {}
+        c['banner_url'] = bimg.get('bannerExternalUrl') or bimg.get('bannerImageUrl')
+        c['avatar_urls'] = {k: (v.get('url') if isinstance(v, dict) else None) for k, v in bimg.items()}
+        urls = []
+        for k in ('maxres', 'standard', 'high', 'medium', 'default'):
+            if isinstance(thumbs.get(k), dict) and thumbs[k].get('url'):
+                urls.append(thumbs[k]['url'])
+        for v in bimg.values():
+            if isinstance(v, str) and v.startswith('http'):
+                urls.append(v)
+        for idx, u in enumerate(urls):
+            try:
+                req = urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'})
+                raw = urllib.request.urlopen(req, timeout=30).read()
+                if len(raw) <= 600000:
+                    c['img_%d' % idx] = {'url': u, 'b64': base64.b64encode(raw).decode()}
+            except Exception as e:
+                c['img_%d_err' % idx] = str(e)[:200]
         channels.append(c)
     out['channels'] = channels
     json.dump(out, open('sandbox/yt_result.txt', 'w'), indent=1)
-    print(json.dumps(out)[:400])
+    print(json.dumps({'ok': True, 'n': len(channels), 'keys': [k for k in (channels[0].keys() if channels else [])]})[:400])
 
 if __name__ == '__main__':
     main()
