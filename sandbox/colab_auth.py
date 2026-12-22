@@ -2,7 +2,20 @@ import os, sys, json, base64, urllib.parse, urllib.request
 
 PUBKEY = '6HSFqDbi5oQRA/3Tci2MsI39v6/ECgbCZD8mTggiokk='
 REDIR = 'http://localhost'
-SCOPE = 'https://www.googleapis.com/auth/colaboratory openid email'
+SCOPE = ' '.join([
+    'https://www.googleapis.com/auth/colaboratory',
+    'https://www.googleapis.com/auth/youtube',
+    'https://www.googleapis.com/auth/youtube.upload',
+    'https://www.googleapis.com/auth/youtube.readonly',
+    'https://www.googleapis.com/auth/youtube.force-ssl',
+    'https://www.googleapis.com/auth/youtubepartner',
+    'https://www.googleapis.com/auth/youtubepartner-channel-audit',
+    'https://www.googleapis.com/auth/yt-analytics.readonly',
+    'https://www.googleapis.com/auth/yt-analytics-monetary.readonly',
+    'https://www.googleapis.com/auth/youtube.channel-memberships.creator',
+    'https://www.googleapis.com/auth/youtube.third-party-link.creator',
+    'openid email',
+])
 
 d = json.loads(os.environ['GOOGLE_OAUTH_JSON'])
 c = d.get('installed') or d.get('web') or d
