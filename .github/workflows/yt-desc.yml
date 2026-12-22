@@ -5,6 +5,9 @@ on:
     paths:
       - 'sandbox/yt_desc.txt'
 
+permissions:
+  contents: write
+
 jobs:
   desc:
     runs-on: ubuntu-latest
