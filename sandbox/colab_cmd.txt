@@ -1,1 +1,1 @@
-call list_runtimes {}
+call create_runtime {"runtimeId": "pally-t4", "requestId": "a4bed3c3-c78d-4530-b9b3-ff5ed4b53cdd", "runtime": {"runtimeSpec": {"variant": "VARIANT_GPU", "accelerator": "T4", "shape": "SHAPE_STANDARD"}}}
