@@ -1,0 +1,32 @@
+name: Scrub leaked file from history
+
+on:
+  push:
+    paths:
+      - 'sandbox/scrub.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  scrub:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rewrite history to drop leaked files
+        run: |
+          git config user.name "Pally Sandbox"
+          git config user.email "actions@users.noreply.github.com"
+          git filter-branch --force --index-filter \
+            'git rm --cached --ignore-unmatch sandbox/last_result.txt sandbox/colab_code.txt' \
+            --prune-empty -- --all
+          echo "--- rewritten ---"
+          git log --oneline | head -5
+      - name: Force push rewritten history
+        run: |
+          git push origin --force --all
+          git push origin --force --tags || true
+          echo DONE
