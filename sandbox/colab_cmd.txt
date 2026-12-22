@@ -1,1 +1,1 @@
-call execute_code {"runtime": "runtimes/pally-t4", "code": "import subprocess\nr=subprocess.run('tail -c 1500 /content/pass3/log.txt',shell=True,capture_output=True,text=True)\nprint(r.stdout)\n"}
+call delete_runtime {"runtimeId":"pally-t4"}
