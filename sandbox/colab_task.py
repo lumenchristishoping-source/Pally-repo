@@ -3,6 +3,17 @@ import os, sys, json, urllib.parse, urllib.request, urllib.error
 MCP = 'https://colaboratory.googleapis.com/mcp'
 PROJECT = '711667550673'
 
+SECRET_KEYS = ('KAGGLE_USERNAME', 'KAGGLE_KEY', 'HF_TOKEN', 'GITHUB_TOKEN', 'CODESPACES_TOKEN')
+SECRETS = {k: os.environ[k] for k in SECRET_KEYS if os.environ.get(k)}
+
+
+def redact(s):
+    for k, v in SECRETS.items():
+        if v and len(v) >= 4:
+            s = s.replace(v, '***')
+    return s
+
+
 def access_token():
     tok = json.loads(os.environ['COLAB_TOKEN'])
     cl = json.loads(os.environ['GOOGLE_OAUTH_JSON'])
@@ -49,11 +60,19 @@ rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientI
 rpc('notifications/initialized', None, notify=True)
 
 cmd = open('sandbox/colab_cmd.txt').read().strip()
+for k, v in SECRETS.items():
+    cmd = cmd.replace('__%s__' % k, v)
 action, _, rest = cmd.partition(' ')
-out = 'unknown ' + cmd
+out = 'unknown ' + redact(cmd)[:200]
 if action == 'call':
     name, _, j = rest.partition(' ')
-    out = call_tool(name, json.loads(j or '{}'))[:600000]
+    try:
+        args = json.loads(j or '{}')
+    except Exception as e:
+        args = None
+        out = 'BAD JSON ARGS ' + str(e)[:200]
+    if args is not None:
+        out = call_tool(name, args)
 elif action == 'tools':
     res = rpc('tools/list', {})
     tools = (res or {}).get('result', {}).get('tools', [])
@@ -68,5 +87,9 @@ elif action == 'info':
         if t.get('name') == rest.strip():
             out = json.dumps({'name': t.get('name'), 'desc': t.get('description'), 'input': t.get('inputSchema')})
             break
+
+out = redact(str(out))
+if len(out) > 24000:
+    out = out[:16000] + '\n...[%d chars skipped]...\n' % (len(out) - 24000) + out[-8000:]
 print(out[:400])
 open('sandbox/last_result.txt', 'w').write(out)
