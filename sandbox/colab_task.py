@@ -94,7 +94,10 @@ elif action == 'info':
 out = redact(str(out))
 if len(out) > 24000:
     out = out[:16000] + '\n...[%d chars skipped]...\n' % (len(out) - 24000) + out[-8000:]
-print(out[:400])
+out = str(out)
+for i in range(0, len(out), 700):
+    print('R%04d|%s' % (i // 700, out[i:i+700].replace('\n', '\\n')))
+print('REND|%d' % len(out))
 header = '[%s] %s %s\n' % (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action, (rest.split(' ', 1)[0] if action == 'call' else ''))
 text = header + out
 open('sandbox/last_result.txt', 'w').write(text)
