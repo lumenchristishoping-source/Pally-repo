@@ -96,4 +96,13 @@ if len(out) > 24000:
     out = out[:16000] + '\n...[%d chars skipped]...\n' % (len(out) - 24000) + out[-8000:]
 print(out[:400])
 header = '[%s] %s %s\n' % (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action, (rest.split(' ', 1)[0] if action == 'call' else ''))
-open('sandbox/last_result.txt', 'w').write(header + out)
+text = header + out
+open('sandbox/last_result.txt', 'w').write(text)
+# results go to the private HF repo, never committed to this public repo
+try:
+    from huggingface_hub import HfApi
+    HfApi(token=os.environ['HF_TOKEN']).upload_file(
+        path_or_fileobj='sandbox/last_result.txt', path_in_repo='sandbox/last_result.txt',
+        repo_id='Hitelcy/petfinder-furgood', repo_type='model', commit_message='colab sandbox result')
+except Exception as e:
+    print('publish failed', repr(e)[:200])
