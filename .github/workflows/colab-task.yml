@@ -6,7 +6,7 @@ on:
       - 'sandbox/colab_cmd.txt'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   run:
@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Install HF client
+        run: pip install -q huggingface_hub
       - name: Colab task
         env:
           COLAB_TOKEN: ${{ secrets.COLAB_TOKEN }}
@@ -23,14 +25,3 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 sandbox/colab_task.py
-      - name: Save output (redacted)
-        run: |
-          if [ -f sandbox/last_result.txt ]; then
-            sed -E -i 's/(ya29\.[A-Za-z0-9_-]+|1\/\/[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|hf_[A-Za-z0-9]+|sk-[A-Za-z0-9_-]+|[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED]/g' sandbox/last_result.txt
-            head -c 20000 sandbox/last_result.txt > sandbox/last_result.tmp && mv sandbox/last_result.tmp sandbox/last_result.txt
-          fi
-          git config user.name "Pally Sandbox"
-          git config user.email "actions@users.noreply.github.com"
-          git add sandbox/last_result.txt 2>/dev/null || true
-          git commit -m "colab result (redacted)" || true
-          git push || true
