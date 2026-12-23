@@ -21,10 +21,12 @@ jobs:
           git config user.name "Pally Sandbox"
           git config user.email "actions@users.noreply.github.com"
           git filter-branch --force --index-filter \
-            'git rm --cached --ignore-unmatch sandbox/last_result.txt sandbox/colab_code.txt' \
+            'git rm --cached --ignore-unmatch sandbox/last_result.txt sandbox/colab_code.txt sandbox/yt_result.txt sandbox/yt_desc_result.txt' \
             --prune-empty -- --all
           echo "--- rewritten ---"
           git log --oneline | head -5
+          echo "--- remaining refs to dropped files (should be empty) ---"
+          git log --all --oneline -- sandbox/last_result.txt sandbox/yt_result.txt | head -5
       - name: Force push rewritten history
         run: |
           git push origin --force --all
