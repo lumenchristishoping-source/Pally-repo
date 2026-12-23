@@ -1,4 +1,4 @@
-import os, sys, json, urllib.parse, urllib.request, urllib.error
+import os, sys, json, time, urllib.parse, urllib.request, urllib.error
 
 MCP = 'https://colaboratory.googleapis.com/mcp'
 PROJECT = '711667550673'
@@ -7,10 +7,13 @@ SECRET_KEYS = ('KAGGLE_USERNAME', 'KAGGLE_KEY', 'HF_TOKEN', 'GITHUB_TOKEN', 'COD
 SECRETS = {k: os.environ[k] for k in SECRET_KEYS if os.environ.get(k)}
 
 
+import re
+
 def redact(s):
     for k, v in SECRETS.items():
         if v and len(v) >= 4:
             s = s.replace(v, '***')
+    s = re.sub(r'eyJ[A-Za-z0-9_.-]{8,}[.][A-Za-z0-9_.-]{8,}[.][A-Za-z0-9_.-]{8,}', '[jwt]', s)
     return s
 
 
@@ -92,4 +95,5 @@ out = redact(str(out))
 if len(out) > 24000:
     out = out[:16000] + '\n...[%d chars skipped]...\n' % (len(out) - 24000) + out[-8000:]
 print(out[:400])
-open('sandbox/last_result.txt', 'w').write(out)
+header = '[%s] %s %s\n' % (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), action, (rest.split(' ', 1)[0] if action == 'call' else ''))
+open('sandbox/last_result.txt', 'w').write(header + out)
