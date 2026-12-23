@@ -1,0 +1,225 @@
+### BLOCK
+CMP_BOOSTER_PREFIXES = ('paw_meta_only', 'paw_emb_only', 'paw_emb_meta',
+                        'adopt_meta_only', 'adopt_emb_only', 'adopt_emb_meta')
+CMP_OOF = ('oof_paw_meta_only.npy', 'oof_paw_emb_only.npy', 'oof_paw_emb_meta.npy',
+           'oof_adopt_meta_only.npy', 'oof_adopt_emb_only.npy', 'oof_adopt_emb_meta.npy')
+CMP_METRICS = ('paw_ladder.json', 'adopt_ladder.json')
+
+
+def is_cmp_booster(fn):
+    return any(fn.startswith(p + '_fold') for p in CMP_BOOSTER_PREFIXES)
+
+
+def merged_metrics():
+    """One clean summary file: meta plus each stage file as its own top-level key.
+    Never reads its own output back in (that is what used to nest pass3_metrics inside itself)."""
+    m = {'meta': {'competition': 'petfinder-ai-fur-good', 'data': 'official Kaggle competition data',
+                  'script': 'petfinder/pass3/pass3_official.py', 'pass2_reference': {
+                      'paw_rmse': 18.448737388911404, 'paw_spearman': 0.37912339826567326,
+                      'paw_mae': 13.634303752215665, 'paw_pearson': 0.4450797416340774,
+                      'paw_baseline_rmse': 20.591943180770716,
+                      'adopt_qwk_emb': 0.2577303608359197, 'adopt_qwk_meta': 0.35145593238033657,
+                      'adopt_qwk_emb_meta': 0.33085238746780443,
+                      'adopt_baseline_qwk': -0.01038181052192444, 'adopt_acc_meta': 0.40185640185640187}}}
+    for p in sorted(glob.glob(f'{OUT}/metrics/*.json')):
+        k = os.path.basename(p).replace('.json', '')
+        if k == 'pass3_metrics':
+            continue
+        try:
+            m[k] = json.load(open(p))
+        except Exception:
+            pass
+    m['meta']['wall_secs'] = round(time.time() - T0, 1)
+    return m
+
+
+def comparison_readme():
+    def load(n):
+        p = f'{OUT}/metrics/{n}'
+        try:
+            return json.load(open(p))
+        except Exception:
+            return {}
+    paw, adopt = load('paw_ladder.json'), load('adopt_ladder.json')
+    try:
+        _, mcols = adopt_meta(load_adopt())
+    except Exception:
+        mcols = []
+    L = []
+    L.append('# Pass 3 comparison ladder')
+    L.append('')
+    L.append('Checkpoints kept for comparing feature sets on the frozen MobileNetV3-Large embeddings '
+             '(ImageNet V2 weights, 960-d pooled features, no fine-tuning). They live only here; the '
+             'text-feature and fine-tune models are the pass 3 deliverables and sit flat in pass3/.')
+    L.append('')
+    L.append('Every checkpoint uses 5 folds with random_state=42: paw = KFold(shuffle=True) over '
+             '%s rows, adoption = StratifiedKFold(shuffle=True) over AdoptionSpeed on %s rows.' % (
+                 paw.get('n', '?'), adopt.get('n', '?')))
+    L.append('Row order of every OOF vector is the train.csv order after dropping rows without an image.')
+    L.append('')
+    L.append('## paw_* checkpoints (target Pawpularity 1-100, LightGBM regression, metric RMSE)')
+    L.append('')
+    L.append('- paw_meta_only: features = the 12 metadata flags from train.csv (Subject Focus, Eyes, Face, '
+             'Near, Action, Accessory, Group, Collage, Human, Occlusion, Info, Blur). Folds: boosters/paw_meta_only_fold0.txt '
+             'to fold4. OOF: oof/oof_paw_meta_only.npy.')
+    p = paw.get('meta_only', {})
+    L.append('  OOF rmse %s, mae %s, spearman %s, pearson %s (baseline mean rmse %s).' % (
+        p.get('rmse'), p.get('mae'), p.get('spearman'), p.get('pearson'),
+        (p.get('baseline_mean') or {}).get('rmse')))
+    p = paw.get('emb_only', {})
+    L.append('- paw_emb_only: features = %s-d frozen embeddings only (no metadata). Folds: boosters/paw_emb_only_fold0.txt '
+             'to fold4. OOF: oof/oof_paw_emb_only.npy.' % paw.get('dim_emb', p.get('dim', '?')))
+    L.append('  OOF rmse %s, mae %s, spearman %s, pearson %s.' % (p.get('rmse'), p.get('mae'), p.get('spearman'), p.get('pearson')))
+    p = paw.get('emb_meta', {})
+    L.append('- paw_emb_meta: features = %s (embeddings + 12 metadata, feature_fraction 0.8). Folds: '
+             'boosters/paw_emb_meta_fold0.txt to fold4. OOF: oof/oof_paw_emb_meta.npy.' % p.get('dim', '?'))
+    L.append('  OOF rmse %s, mae %s, spearman %s, pearson %s.' % (p.get('rmse'), p.get('mae'), p.get('spearman'), p.get('pearson')))
+    L.append('')
+    L.append('## adopt_* checkpoints (target AdoptionSpeed 0-4, LightGBM 5-class, metric QWK on argmax)')
+    L.append('')
+    L.append('- adopt_meta_only: features = %s metadata columns (feature_fraction 0.8): %s. Folds: '
+             'boosters/adopt_meta_only_fold0.txt to fold4. OOF: oof/oof_adopt_meta_only.npy (probabilities, N x 5).' % (
+                 adopt.get('dim_meta', '?'), ', '.join(mcols) if mcols else 'adoption metadata numeric columns + Description_len'))
+    p = adopt.get('meta_only', {})
+    L.append('  OOF qwk %s, accuracy %s, log_loss %s.' % (p.get('qwk'), p.get('accuracy'), p.get('log_loss')))
+    p = adopt.get('emb_only', {})
+    L.append('- adopt_emb_only: features = %s-d frozen embeddings only. Folds: boosters/adopt_emb_only_fold0.txt '
+             'to fold4. OOF: oof/oof_adopt_emb_only.npy.' % adopt.get('dim_emb', p.get('dim', '?')))
+    L.append('  OOF qwk %s, accuracy %s, log_loss %s.' % (p.get('qwk'), p.get('accuracy'), p.get('log_loss')))
+    p = adopt.get('emb_meta', {})
+    L.append('- adopt_emb_meta: features = %s (embeddings + metadata, feature_fraction 0.2). Folds: '
+             'boosters/adopt_emb_meta_fold0.txt to fold4. OOF: oof/oof_adopt_emb_meta.npy.' % p.get('dim', '?'))
+    L.append('  OOF qwk %s, accuracy %s, log_loss %s.' % (p.get('qwk'), p.get('accuracy'), p.get('log_loss')))
+    L.append('')
+    L.append('Ladder metrics are in metrics/paw_ladder.json and metrics/adopt_ladder.json.')
+    L.append('Pass 2 reference numbers are recorded under meta.pass2_reference in ../pass3_metrics.json.')
+    L.append('')
+    return '\n'.join(L)
+
+
+def upload_targets():
+    """(local path, path in HF repo) for every pass 3 artifact, in the final layout."""
+    items = []
+    for name in ('pass3_metrics.json', 'adopt_text.json', 'ft_paw.json', 'ft_adopt.json', 'setup.json'):
+        p = f'{OUT}/metrics/{name}'
+        if os.path.exists(p):
+            items.append((p, f'pass3/{name}'))
+    for name in CMP_METRICS:
+        p = f'{OUT}/metrics/{name}'
+        if os.path.exists(p):
+            items.append((p, f'pass3/comparison/metrics/{name}'))
+    for p in sorted(glob.glob(f'{OUT}/boosters/*.txt')):
+        fn = os.path.basename(p)
+        if is_cmp_booster(fn):
+            items.append((p, f'pass3/comparison/boosters/{fn}'))
+        else:
+            items.append((p, f'pass3/{fn}'))
+    for p in sorted(glob.glob(f'{OUT}/oof/*.npy')):
+        fn = os.path.basename(p)
+        if fn in CMP_OOF:
+            items.append((p, f'pass3/comparison/oof/{fn}'))
+        elif fn.startswith('emb_'):
+            items.append((p, f'pass3/embeddings/{fn}'))
+        elif fn.startswith('oof_'):
+            items.append((p, f'pass3/{fn}'))
+    for p in sorted(glob.glob(f'{OUT}/weights/*.pt')):
+        items.append((p, f'pass3/weights/{os.path.basename(p)}'))  # HF only, never synced to the repo
+    rp = f'{ROOT}/comparison_README.md'
+    try:
+        open(rp, 'w').write(comparison_readme())
+        items.append((rp, 'pass3/comparison/README.md'))
+    except Exception as e:
+        log('readme failed', repr(e)[:200])
+    if os.path.exists(f'{ROOT}/pass3_official.py'):
+        items.append((f'{ROOT}/pass3_official.py', 'pass3/pass3_official.py'))
+    if os.path.exists(LOG):
+        items.append((LOG, 'pass3/pass3_log.txt'))
+    return items
+
+
+def upload_all(clean_legacy=False):
+    """Ladder comparison under pass3/comparison/, everything else flat in pass3/ (weights HF only).
+    clean_legacy=True removes files left at old paths (pass3/metrics|boosters|oof|scripts|logs)."""
+    tok = os.environ.get('HF_TOKEN')
+    if not tok:
+        log('upload skipped: no HF_TOKEN')
+        return
+    try:
+        from huggingface_hub import HfApi, CommitOperationAdd, CommitOperationDelete
+        api = HfApi(token=tok)
+        repo = 'Hitelcy/petfinder-furgood'
+        mp = f'{OUT}/metrics/pass3_metrics.json'
+        json.dump(merged_metrics(), open(mp, 'w'), indent=2, default=float)
+        items = upload_targets()
+        keep = set(rp for _, rp in items)
+        small = [(p, rp) for p, rp in items if not rp.endswith('.pt')]
+        big = [(p, rp) for p, rp in items if rp.endswith('.pt')]
+        ops = []
+        for p, rp in small:
+            try:
+                ops.append(CommitOperationAdd(path_in_repo=rp, path_or_fileobj=p))
+            except Exception as e:
+                log('add fail', rp, repr(e)[:200])
+        dels = 0
+        if clean_legacy:
+            for f in sorted(api.list_repo_files(repo_id=repo, repo_type='model')):
+                if f.startswith('pass3/') and f not in keep:
+                    ops.append(CommitOperationDelete(path_in_repo=f))
+                    dels += 1
+        done = 0
+        for i in range(0, len(ops), 40):
+            chunk = ops[i:i + 40]
+            api.create_commit(repo_id=repo, repo_type='model', operations=chunk,
+                              commit_message='pass3: upload %d files%s' % (len(chunk), ' (clean legacy paths)' if dels else ''))
+            done += len(chunk)
+        for p, rp in big:
+            try:
+                api.upload_file(path_or_fileobj=p, path_in_repo=rp, repo_id=repo, repo_type='model',
+                                commit_message='pass3: weights ' + os.path.basename(p))
+                done += 1
+            except Exception as e:
+                log('upload fail', rp, repr(e)[:200])
+        log('uploaded', done, 'ops for', len(items), 'files to', repo, 'under pass3/ (deleted legacy: %d)' % dels)
+    except Exception as e:
+        log('upload_all error', traceback.format_exc()[-600:])
+
+
+### TAIL
+# ------------------------------------------------------------------ main
+STAGES = {'setup': setup, 'paw': stage_paw, 'adopt': stage_adopt, 'text': stage_text,
+          'ftpaw': stage_ftpaw, 'ftadopt': stage_ftadopt}
+
+
+def finalize():
+    """Rebuild a clean pass3_metrics.json and put the HF repo in the final layout."""
+    mp = f'{OUT}/metrics/pass3_metrics.json'
+    if os.path.exists(mp):
+        os.remove(mp)  # old merged file (with the nested pass3_metrics key)
+    json.dump(merged_metrics(), open(mp, 'w'), indent=2, default=float)
+    log('rebuilt clean', mp)
+    upload_all(clean_legacy=True)
+    log('finalize done')
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    log('=== pass3_official start what=%s ===' % what)
+    if what == 'all':
+        for n, f in STAGES.items():
+            try:
+                f()
+            except Exception:
+                log('STAGE FAILED', n, traceback.format_exc()[-1200:])
+                upload_all()
+        upload_all()
+    elif what == 'upload':
+        upload_all()
+    elif what == 'finalize':
+        finalize()
+    else:
+        STAGES[what]()
+    log('=== pass3_official end ===')
+
+
+if __name__ == '__main__':
+    main()
