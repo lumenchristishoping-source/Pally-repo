@@ -1,1 +1,1 @@
-call delete_runtime {"runtimeId":"pally-t4"}
+call list_runtimes {}
