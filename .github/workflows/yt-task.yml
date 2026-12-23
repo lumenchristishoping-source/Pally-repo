@@ -6,7 +6,7 @@ on:
       - 'sandbox/yt_trigger.txt'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   run:
@@ -19,10 +19,13 @@ jobs:
           COLAB_TOKEN: ${{ secrets.COLAB_TOKEN }}
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
         run: python3 sandbox/yt.py
-      - name: Save output
+      - name: Publish result to private HF repo
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          git config user.name "Pally Sandbox"
-          git config user.email "actions@users.noreply.github.com"
-          git add sandbox/yt_result.txt
-          git commit -m "yt result" || true
-          git push || true
+          pip install -q huggingface_hub
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          HfApi(token=os.environ['HF_TOKEN']).upload_file('sandbox/yt_result.txt', path_in_repo='sandbox/yt_result.txt', repo_id='Hitelcy/petfinder-furgood', repo_type='model', commit_message='yt result')
+          PY
