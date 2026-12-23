@@ -62,6 +62,50 @@ def call_tool(name, args):
 rpc('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {}, 'clientInfo': {'name': 'pally-colab', 'version': '0.1'}})
 rpc('notifications/initialized', None, notify=True)
 
+
+def sync_repo():
+    import base64, urllib.request, urllib.error
+    from huggingface_hub import HfApi, hf_hub_download
+    hf = os.environ['HF_TOKEN']
+    api = HfApi(token=hf)
+    src = 'Hitelcy/petfinder-furgood'
+    files = [f for f in api.list_repo_files(repo_id=src, repo_type='model') if f.startswith('pass3/')]
+    keep = [f for f in sorted(files) if f.split('/')[-1].endswith(('.py', '.json', '.txt', '.md')) and f.split('/')[-1] != 'pass3_log.txt']
+    gh = os.environ['GITHUB_TOKEN']
+    base = 'https://api.github.com/repos/lumenchristishoping-source/Pally-repo'
+    H = {'Authorization': 'Bearer ' + gh, 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'pally-sync'}
+
+    def ghreq(method, url, data=None):
+        req = urllib.request.Request(url, data=(json.dumps(data).encode() if data is not None else None), headers=H, method=method)
+        r = urllib.request.urlopen(req, timeout=300)
+        raw = r.read().decode()
+        return json.loads(raw) if raw.strip() else {}
+
+    last = ''
+    for attempt in range(4):
+        ref = ghreq('GET', base + '/git/ref/heads/main')
+        base_commit = ref['object']['sha']
+        base_tree = ghreq('GET', base + '/git/commits/' + base_commit)['tree']['sha']
+        entries = []
+        total = 0
+        for f in keep:
+            p = hf_hub_download(repo_id=src, filename=f, repo_type='model', token=hf, cache_dir='/tmp/hfsync')
+            raw = open(p, 'rb').read()
+            total += len(raw)
+            blob = ghreq('POST', base + '/git/blobs', {'content': base64.b64encode(raw).decode(), 'encoding': 'base64'})
+            entries.append({'path': 'petfinder/' + f, 'mode': '100644', 'type': 'blob', 'sha': blob['sha']})
+        entries.append({'path': 'petfinder/pass3/pass3_official.py.gz.b64', 'mode': '100644', 'type': 'blob', 'sha': None})
+        tree = ghreq('POST', base + '/git/trees', {'base_tree': base_tree, 'tree': entries})
+        commit = ghreq('POST', base + '/git/commits', {'message': 'petfinder pass3: scripts, metrics and boosters (%d files)' % len(keep), 'tree': tree['sha'], 'parents': [base_commit]})
+        try:
+            ghreq('PATCH', base + '/git/refs/heads/main', {'sha': commit['sha']})
+        except urllib.error.HTTPError as e:
+            last = repr(e)[:200]
+            continue
+        return json.dumps({'files': len(keep), 'bytes': total, 'commit': commit['sha'], 'paths': [e['path'] for e in entries]})
+    return 'sync failed ' + str(last)
+
+
 cmd = open('sandbox/colab_cmd.txt').read().strip()
 for k, v in SECRETS.items():
     cmd = cmd.replace('__%s__' % k, v)
@@ -83,6 +127,8 @@ elif action == 'tools':
     for t in tools:
         rows.append({'name': t.get('name'), 'desc': (t.get('description') or '')[:300], 'input': json.dumps(t.get('inputSchema', {}))[:700]})
     out = json.dumps({'count': len(rows), 'tools': rows})
+elif action == 'sync':
+    out = sync_repo()
 elif action == 'info':
     res = rpc('tools/list', {})
     tools = (res or {}).get('result', {}).get('tools', [])
