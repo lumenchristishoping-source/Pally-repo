@@ -1,1 +1,1 @@
-scrub 2026-12-22T10:45
+scrub 2026-12-23 17:29 UTC: drop sandbox/last_result.txt and sandbox/yt_result.txt from history
