@@ -94,7 +94,6 @@ def sync_repo():
             total += len(raw)
             blob = ghreq('POST', base + '/git/blobs', {'content': base64.b64encode(raw).decode(), 'encoding': 'base64'})
             entries.append({'path': 'petfinder/' + f, 'mode': '100644', 'type': 'blob', 'sha': blob['sha']})
-        entries.append({'path': 'petfinder/pass3/pass3_official.py.gz.b64', 'mode': '100644', 'type': 'blob', 'sha': None})
         tree = ghreq('POST', base + '/git/trees', {'base_tree': base_tree, 'tree': entries})
         commit = ghreq('POST', base + '/git/commits', {'message': 'petfinder pass3: scripts, metrics and boosters (%d files)' % len(keep), 'tree': tree['sha'], 'parents': [base_commit]})
         try:
