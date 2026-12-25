@@ -1,5 +1,6 @@
 name: kfs
 on:
+  workflow_dispatch:
   push:
     paths:
       - 'sandbox/dream_fs.py'
