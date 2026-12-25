@@ -44,7 +44,7 @@ nb = {"cells": [cell(c1)], "metadata": {"kernelspec": {"display_name": "Python 3
 d = '/tmp/dream_nb'
 os.makedirs(d, exist_ok=True)
 json.dump(nb, open(d + '/dream.ipynb', 'w'))
-meta = {"id": user + '/dream', "title": "DREAM", "code_file": "dream.ipynb", "language": "python", "kernel_type": "notebook", "is_private": True, "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4High", "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
+meta = {"id": user + '/dream', "title": "DREAM", "code_file": "dream.ipynb", "language": "python", "kernel_type": "notebook", "is_private": True, "enable_gpu": False, "enable_internet": True, "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
 json.dump(meta, open(d + '/kernel-metadata.json', 'w'))
 r = subprocess.run(['kaggle', 'kernels', 'push', '-p', d], capture_output=True, text=True)
 print('PUSH', r.returncode, r.stdout[-500:], r.stderr[-500:])
