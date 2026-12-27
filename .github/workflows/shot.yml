@@ -1,0 +1,56 @@
+name: Shot
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sandbox/shot.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  shot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install playwright
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Screenshot preview header
+        run: |
+          cat > /tmp/shot.py << 'PY'
+          from playwright.sync_api import sync_playwright
+          URL = "https://continuum-urwxbwfq.myshopify.com/?preview_theme_id=160777961643"
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              pg = b.new_page(viewport={"width": 1280, "height": 900})
+              pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
+              pg.wait_for_timeout(3000)
+              try:
+                  inp = pg.locator('input[name="password"]')
+                  if inp.count() > 0:
+                      inp.first.fill("***")
+                      inp.first.press("Enter")
+                      pg.wait_for_timeout(5000)
+              except Exception as e:
+                  print("pw step:", e)
+              pg.wait_for_timeout(3000)
+              pg.screenshot(path="sandbox/continuum-top.png")
+              pg.evaluate("window.scrollTo(0, 500)")
+              pg.wait_for_timeout(2000)
+              pg.screenshot(path="sandbox/continuum-scrolled.png")
+              print("title:", pg.title(), "url:", pg.url)
+              print(pg.evaluate("getComputedStyle(document.querySelector('header') || document.body).backdropFilter"))
+              b.close()
+          PY
+          python /tmp/shot.py
+      - name: Commit screenshots
+        run: |
+          git config user.name "Pally Sandbox"
+          git config user.email "actions@users.noreply.github.com"
+          git add sandbox/continuum-top.png sandbox/continuum-scrolled.png
+          git commit -m "Preview screenshots: continuum header" || true
+          git push || true
