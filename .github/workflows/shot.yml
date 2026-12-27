@@ -38,12 +38,28 @@ jobs:
               except Exception as e:
                   print("pw step:", e)
               pg.wait_for_timeout(3000)
+              # find the cookie banner and describe it
+              try:
+                  info = pg.evaluate("""() => { const els=[...document.querySelectorAll('*')].filter(e=>/WE VALUE|ACCEPT ALL|DECLINE/i.test((e.innerText||'')) && e.children.length<8); if(!els.length) return 'none'; const e=els[els.length-1]; let a=e; for(let i=0;i<6&&a.parentElement;i++) a=a.parentElement; return a.outerHTML.slice(0,600); }""")
+                  print("BANNER:", info)
+              except Exception as e:
+                  print("banner probe:", e)
+              for label in ("DECLINE", "ACCEPT ALL"):
+                  try:
+                      btn = pg.get_by_text(label, exact=True).first
+                      if btn.count() > 0:
+                          btn.click(timeout=3000)
+                          pg.wait_for_timeout(1500)
+                          break
+                  except Exception as e:
+                      print("click", label, e)
+              pg.wait_for_timeout(1500)
               pg.screenshot(path="sandbox/continuum-top.png")
               pg.evaluate("window.scrollTo(0, 500)")
-              pg.wait_for_timeout(2000)
+              pg.wait_for_timeout(1500)
               pg.screenshot(path="sandbox/continuum-scrolled.png")
               print("title:", pg.title(), "url:", pg.url)
-              print(pg.evaluate("getComputedStyle(document.querySelector('header') || document.body).backdropFilter"))
+              print("bf:", pg.evaluate("(() => { const h=document.querySelector('.header-wrapper,.cc-header,header'); return h ? getComputedStyle(h).backdropFilter + ' | ' + getComputedStyle(h).backgroundColor : 'no header'; })()"))
               b.close()
           PY
           python /tmp/shot.py
