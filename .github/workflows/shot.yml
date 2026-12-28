@@ -1,72 +1,42 @@
 name: Shot
-
-on:
-  workflow_dispatch:
-  push:
-    paths:
-      - 'sandbox/shot.txt'
-
+on: workflow_dispatch
 permissions:
   contents: write
-
 jobs:
   shot:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install playwright
-        run: |
+      - run: |
           pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Screenshot preview header
-        run: |
-          cat > /tmp/shot.py << 'PY'
+      - run: |
+          cat > /tmp/s.py <<'PY'
           from playwright.sync_api import sync_playwright
-          URL = "https://continuum-urwxbwfq.myshopify.com/?preview_theme_id=160777961643"
+          import time
+          U="https://continuum-urwxbwfq.myshopify.com/?preview_theme_id=160777961643"
           with sync_playwright() as p:
-              b = p.chromium.launch()
-              pg = b.new_page(viewport={"width": 1280, "height": 900})
-              pg.goto(URL, wait_until="domcontentloaded", timeout=90000)
-              pg.wait_for_timeout(3000)
-              try:
-                  inp = pg.locator('input[name="password"]')
-                  if inp.count() > 0:
-                      inp.first.fill("***")
-                      inp.first.press("Enter")
-                      pg.wait_for_timeout(5000)
-              except Exception as e:
-                  print("pw step:", e)
-              pg.wait_for_timeout(3000)
-              # find the cookie banner and describe it
-              try:
-                  info = pg.evaluate("""() => { const els=[...document.querySelectorAll('*')].filter(e=>/WE VALUE|ACCEPT ALL|DECLINE/i.test((e.innerText||'')) && e.children.length<8); if(!els.length) return 'none'; const e=els[els.length-1]; let a=e; for(let i=0;i<6&&a.parentElement;i++) a=a.parentElement; return a.outerHTML.slice(0,600); }""")
-                  print("BANNER:", info)
-              except Exception as e:
-                  print("banner probe:", e)
-              for label in ("DECLINE", "ACCEPT ALL"):
-                  try:
-                      btn = pg.get_by_text(label, exact=True).first
-                      if btn.count() > 0:
-                          btn.click(timeout=3000)
-                          pg.wait_for_timeout(1500)
-                          break
-                  except Exception as e:
-                      print("click", label, e)
-              pg.wait_for_timeout(1500)
-              pg.screenshot(path="sandbox/continuum-top.png")
-              pg.evaluate("window.scrollTo(0, 500)")
-              pg.wait_for_timeout(1500)
-              pg.screenshot(path="sandbox/continuum-scrolled.png")
-              print("title:", pg.title(), "url:", pg.url)
-              print("bf:", pg.evaluate("(() => { const h=document.querySelector('.header-wrapper,.cc-header,header'); return h ? getComputedStyle(h).backdropFilter + ' | ' + getComputedStyle(h).backgroundColor : 'no header'; })()"))
-              b.close()
+            b=p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+            pg=b.new_page(viewport={"width":390,"height":844})
+            pg.goto(U,wait_until="domcontentloaded",timeout=90000)
+            try:
+              i=pg.locator('input[name="password"]')
+              if i.count(): i.first.fill("***"); i.first.press("Enter")
+            except Exception as e: print(e)
+            pg.wait_for_timeout(1500)
+            t0=time.time()
+            for ms,name in [(0,'f00'),(300,'f03'),(800,'f08'),(1600,'f16'),(3000,'f30'),(4500,'f45'),(5400,'f54'),(5900,'f59'),(7000,'f70'),(8000,'f80')]:
+              d=ms-(time.time()-t0)*1000
+              if d>0: pg.wait_for_timeout(int(d))
+              pg.screenshot(path=f"sandbox/{name}.png")
+            print("video:",pg.evaluate("(()=>{const v=document.querySelector('video');return v?[v.readyState,v.currentTime,v.duration,v.paused]:null})()"))
+            b.close()
           PY
-          python /tmp/shot.py
-      - name: Commit screenshots
-        run: |
-          git config user.name "Pally Sandbox"
-          git config user.email "actions@users.noreply.github.com"
-          git add sandbox/continuum-top.png sandbox/continuum-scrolled.png
-          git commit -m "Preview screenshots: continuum header" || true
+          python /tmp/s.py
+      - run: |
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add sandbox/*.png
+          git commit -m frames || true
           git push || true
