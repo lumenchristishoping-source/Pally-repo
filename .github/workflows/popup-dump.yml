@@ -1,0 +1,49 @@
+name: Popup dome
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - run: |
+          cat > /tmp/d.py <<'PY'
+          from playwright.sync_api import sync_playwright
+          U="https://continuum-urwxbwfq.myshopify.com/?preview_theme_id=160777961643"
+          with sync_playwright() as p:
+            b=p.chromium.launch()
+            pg=b.new_page(viewport={"width":390,"height":844})
+            logs=[]
+            pg.on("console", lambda m: logs.append("CONSOLE:"+m.text[:200]))
+            pg.goto(U,wait_until="domcontentloaded",timeout=90000)
+            try:
+              i=pg.locator('input[name="password"]')
+              if i.count(): i.first.fill("***"); i.first.press("Enter")
+            except Exception as e: print(e)
+            pg.wait_for_timeout(7000)
+            out=pg.evaluate("""() => {
+              const res={};
+              res.html=document.documentElement.outerHTML.slice(0,200000);
+              res.elements=[...document.querySelectorAll('*')].filter(e=>/privacy|cookie|consent|shopify-pc/i.test(e.tagName+' '+e.id+' '+e.className)).slice(0,20).map(e=>({tag:e.tagName,id:e.id,cls:String(e.className),shadow:!!e.shadowRoot,style:e.getAttribute('style'),html:e.outerHTML.slice(0,2000)}));
+              res.scripts=[...document.scripts].map(s=>s.src||('inline:'+s.textContent.slice(0,120))).filter(x=>/privacy|cookie|consent|shopify/i.test(x));
+              res.styles=[...document.styleSheets].map(s=>s.href).filter(Boolean);
+              const el=[...document.querySelectorAll('*')].find(e=>/WE VALUE YOUR PRIVACY/i.test(e.textContent||''));
+              if(el){let a=el;let cs=getComputedStyle(el);res.banner={tag:el.tagName,html:el.outerHTML.slice(0,4000),css:{position:cs.position,z:cs.zIndex,backdrop:cs.backdropFilter,bg:cs.backgroundColor,filter:cs.filter,transform:cs.transform}};let p=el.parentElement; res.parents=[]; for(let i=0;i<5&&p;i++){const c=getComputedStyle(p);res.parents.push({tag:p.tagName,cls:String(p.className),position:c.position,z:c.zIndex,backdrop:c.backdropFilter,bg:c.backgroundColor});p=p.parentElement}}
+              return res;
+            }""")
+            open('sandbox/popup-info.txt','w').write(str(out)+'\n'+'\n'.join(logs))
+            print('done')
+            b.close()
+          PY
+          python /tmp/d.py
+      - run: |
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add sandbox/popup-info.txt
+          git commit -m popup-info || true
+          git push || true
