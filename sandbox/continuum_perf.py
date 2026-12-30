@@ -2,8 +2,11 @@ import json, os, time, datetime
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
-URL = "https://continuum-urwxbwfq.myshopify.com/"
-PW = os.environ.get("STORE_PW", "***")
+TARGETS = [
+    ("live", "https://continuum-urwxbwfq.myshopify.com/"),
+    ("preview", "https://continuum-urwxbwfq.myshopify.com/?preview_theme_id=160777961643"),
+]
+PW = os.environ.get("STORE_PW") or "***"
 WAIT_MS = 12000
 
 INIT = r"""
@@ -72,25 +75,30 @@ DOM_JS = r"""() => {
   const videos = [...document.querySelectorAll('video')].map(v => ({src: v.currentSrc || v.src, preload: v.preload, autoplay: v.autoplay, loop: v.loop, muted: v.muted, duration: v.duration, readyState: v.readyState}));
   const canvases = [...document.querySelectorAll('canvas')].map(c => ({w: c.width, h: c.height, cls: String(c.className || '').slice(0, 80)}));
   const loaderEls = [...document.querySelectorAll('[class*="curtain"], [id*="curtain"], .cc-curtain-loader')].map(e => ({tag: e.tagName, cls: String(e.className || '').slice(0, 120)}));
+  const imgs = [...document.images].map(i => ({src: i.currentSrc || i.src, loading: i.loading || 'eager', w: i.naturalWidth, h: i.naturalHeight, shownW: i.clientWidth, shownH: i.clientHeight, top: Math.round(i.getBoundingClientRect().top + window.scrollY)}));
   return {
     nav: nav ? {ttfb: nav.responseStart, dcl: nav.domContentLoadedEventEnd, load: nav.loadEventEnd, domInteractive: nav.domInteractive, duration: nav.duration, type: nav.type, transferSize: nav.transferSize, encodedBodySize: nav.encodedBodySize} : null,
-    paints, resources: res, headBlocking, scripts, videos, canvases, loaderEls, pl: window.__pl
+    paints, resources: res, headBlocking, scripts, videos, canvases, loaderEls, imgs,
+    pageHeight: document.documentElement.scrollHeight,
+    title: document.title,
+    pl: window.__pl
   };
 }"""
 
 
-def login(page):
-    page.goto(URL + "password", wait_until="domcontentloaded", timeout=90000)
-    page.fill('input[name="password"]', PW)
-    page.press('input[name="password"]', "Enter")
-    page.wait_for_url(lambda u: "/password" not in u, timeout=90000)
-    page.wait_for_timeout(1200)
+def login(page, url):
+    page.goto(url.rstrip("/") + "/password", wait_until="domcontentloaded", timeout=90000)
+    if page.locator('input[name="password"]').count():
+        page.fill('input[name="password"]', PW)
+        page.press('input[name="password"]', "Enter")
+        page.wait_for_url(lambda u: "/password" not in u, timeout=90000)
+        page.wait_for_timeout(1200)
     if page.locator('input[name="password"]').count():
         raise RuntimeError("login failed: password form still present")
     return page.url
 
 
-def do_measure(page, ctx, label, do_reload=False):
+def do_measure(page, ctx, url, label, do_reload=False):
     client = ctx.new_cdp_session(page)
     client.send("Network.enable")
     reqs = {}
@@ -126,7 +134,7 @@ def do_measure(page, ctx, label, do_reload=False):
     if do_reload:
         page.reload(wait_until="load", timeout=90000)
     else:
-        page.goto(URL, wait_until="load", timeout=90000)
+        page.goto(url, wait_until="load", timeout=90000)
     page.wait_for_timeout(WAIT_MS)
     dom = page.evaluate(DOM_JS)
 
@@ -165,9 +173,31 @@ def do_measure(page, ctx, label, do_reload=False):
     for i in items:
         i["head_blocking"] = i["url"] in blocking_urls
 
-    top_bytes = sorted(items, key=lambda x: x["bytes"] or 0, reverse=True)[:18]
-    top_dur = sorted([i for i in items if i.get("dur_ms") is not None], key=lambda x: x["dur_ms"], reverse=True)[:15]
-    top_end = sorted([i for i in items if i.get("end_ms") is not None], key=lambda x: x["end_ms"], reverse=True)[:10]
+    top_bytes = sorted(items, key=lambda x: x["bytes"] or 0, reverse=True)[:14]
+    top_dur = sorted([i for i in items if i.get("dur_ms") is not None], key=lambda x: x["dur_ms"], reverse=True)[:10]
+    failed_list = [i for i in items if i.get("failed")]
+    blocking_items = [i for i in items if i.get("head_blocking")]
+
+    imgs = dom.get("imgs") or []
+    img_lazy_flags = {}
+    for im in imgs:
+        img_lazy_flags[im.get("src")] = im
+    img_eager_bytes = 0
+    img_lazy_bytes = 0
+    for i in items:
+        if i.get("type") == "Image":
+            im = img_lazy_flags.get(i["url"])
+            if im and im.get("loading") == "lazy":
+                img_lazy_bytes += i["bytes"] or 0
+            else:
+                img_eager_bytes += i["bytes"] or 0
+    img_stats = {
+        "count": len(imgs),
+        "eager": sum(1 for x in imgs if (x.get("loading") or "eager") != "lazy"),
+        "lazy": sum(1 for x in imgs if x.get("loading") == "lazy"),
+        "requested_eager_bytes": img_eager_bytes,
+        "requested_lazy_bytes": img_lazy_bytes,
+    }
 
     nav = dom.get("nav") or {}
     paints = dom.get("paints") or {}
@@ -207,24 +237,28 @@ def do_measure(page, ctx, label, do_reload=False):
             "resource_timing_decoded": rt_decoded,
             "document_transfer": nav.get("transferSize"),
             "by_type": {k: {"count": v["count"], "bytes": v["bytes"]} for k, v in sorted(by_type.items(), key=lambda kv: kv[1]["bytes"], reverse=True)},
-            "by_host": {k: {"count": v["count"], "bytes": v["bytes"]} for k, v in sorted(by_host.items(), key=lambda kv: kv[1]["bytes"], reverse=True)[:12]},
+            "by_host": {k: {"count": v["count"], "bytes": v["bytes"]} for k, v in sorted(by_host.items(), key=lambda kv: kv[1]["bytes"], reverse=True)[:10]},
         },
-        "top_bytes": top_bytes,
+        "top_bytes": [{k: v for k, v in i.items() if k not in ("mime", "protocol")} for i in top_bytes],
         "top_duration": [{k: v for k, v in i.items() if k not in ("mime", "protocol")} for i in top_dur],
-        "top_end": [{k: v for k, v in i.items() if k in ("url", "type", "bytes", "start_ms", "end_ms", "cache")} for i in top_end],
-        "head_blocking": dom.get("headBlocking"),
-        "scripts": dom.get("scripts"),
+        "failed_requests": [{k: v for k, v in i.items() if k in ("url", "type", "status", "failed")} for i in failed_list],
+        "blocking_resources": [{"url": i["url"], "type": i["type"], "bytes": i["bytes"], "start_ms": i["start_ms"], "end_ms": i["end_ms"], "dur_ms": i["dur_ms"], "status": i["status"]} for i in sorted(blocking_items, key=lambda x: x["end_ms"] or 0, reverse=True)],
+        "head_blocking": [b for b in dom.get("headBlocking", []) if b.get("blocking")],
+        "scripts_local": [s for s in dom.get("scripts", []) if "/assets/" in s["src"] or "/compiled_assets/" in s["src"]],
+        "scripts_count": len(dom.get("scripts", [])),
         "videos": dom.get("videos"),
         "video_meta": pl.get("videoMeta"),
         "canvases": dom.get("canvases"),
         "loader_elements": dom.get("loaderEls"),
+        "images": img_stats,
+        "page_height": dom.get("pageHeight"),
         "resource_count_rt": len(rts),
     }
     client.detach()
     return out
 
 
-def run_viewport(p, cookies, name, vp, mobile):
+def run_viewport(p, cookies, url, name, vp, mobile):
     out = []
     for cold_i in (1, 2):
         browser = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
@@ -235,38 +269,44 @@ def run_viewport(p, cookies, name, vp, mobile):
         page = ctx.new_page()
         label = "%s-cold%d" % (name, cold_i)
         print("running", label, flush=True)
-        out.append(do_measure(page, ctx, label, do_reload=False))
+        out.append(do_measure(page, ctx, url, label, do_reload=False))
         if cold_i == 1:
             for wi in (1, 2):
                 label2 = "%s-warm%d" % (name, wi)
                 print("running", label2, flush=True)
-                out.append(do_measure(page, ctx, label2, do_reload=True))
+                out.append(do_measure(page, ctx, url, label2, do_reload=True))
         ctx.close()
         browser.close()
     return out
 
 
 def main():
-    res = {"url": URL, "measured_at_utc": datetime.datetime.utcnow().isoformat() + "Z",
+    res = {"measured_at_utc": datetime.datetime.utcnow().isoformat() + "Z",
            "method": "Playwright headless Chromium (GitHub Actions ubuntu-latest), no CPU/network throttling; fresh browser profile for cold, reload with HTTP cache for warm; viewport emulation (mobile 390x844 dpr3 touch, desktop 1440x900 dpr1); password gate passed once, session cookie reused.",
-           "runs": {}}
+           "targets": {}}
     with sync_playwright() as p:
         b0 = p.chromium.launch()
         ctx0 = b0.new_context(viewport={"width": 1280, "height": 800})
         pg0 = ctx0.new_page()
-        landed = login(pg0)
+        landed = login(pg0, TARGETS[0][1])
         res["login_landed_url"] = landed
         cookies = ctx0.cookies()
         b0.close()
-        res["runs"]["mobile"] = run_viewport(p, cookies, "mobile", {"width": 390, "height": 844}, True)
-        res["runs"]["desktop"] = run_viewport(p, cookies, "desktop", {"width": 1440, "height": 900}, False)
+        for key, url in TARGETS:
+            tres = {"url": url, "runs": {}}
+            tres["runs"]["mobile"] = run_viewport(p, cookies, url, key + "-mobile", {"width": 390, "height": 844}, True)
+            tres["runs"]["desktop"] = run_viewport(p, cookies, url, key + "-desktop", {"width": 1440, "height": 900}, False)
+            res["targets"][key] = tres
     os.makedirs("sandbox", exist_ok=True)
     with open("sandbox/continuum-perf.json", "w") as f:
         json.dump(res, f, indent=1)
-    print("WROTE sandbox/continuum-perf.json", os.path.getsize("sandbox/continuum-perf.json"), "bytes")
-    for k, runs in res["runs"].items():
-        for r in runs:
-            print(k, r["label"], r["timings_ms"], "req", r["requests"]["total"], "bytes", r["bytes"]["transferred_cdp"])
+    with open("sandbox/continuum-perf-compact.json", "w") as f:
+        json.dump(res, f, indent=1)
+    print("WROTE", os.path.getsize("sandbox/continuum-perf.json"), os.path.getsize("sandbox/continuum-perf-compact.json"))
+    for key, tres in res["targets"].items():
+        for vp, runs in tres["runs"].items():
+            for r in runs:
+                print(key, vp, r["label"], r["timings_ms"], "req", r["requests"]["total"], "bytes", r["bytes"]["transferred_cdp"])
 
 
 if __name__ == "__main__":
