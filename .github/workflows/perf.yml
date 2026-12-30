@@ -1,0 +1,27 @@
+name: Perf
+on:
+  workflow_dispatch:
+    inputs:
+      pw:
+        description: storefront password
+        required: false
+permissions:
+  contents: write
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - env:
+          STORE_PW: ${{ inputs.pw }}
+        run: python sandbox/continuum_perf.py
+      - run: |
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add sandbox/continuum-perf.json
+          git commit -m "perf results" || true
+          git push || true
